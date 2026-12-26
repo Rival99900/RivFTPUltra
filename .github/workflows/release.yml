@@ -1,4 +1,4 @@
-# Runs when a tag such as v0.1.0 is pushed. The first platform that is ready creates the release,
+# Runs when a tag such as v1.0.0 is pushed. The first platform that is ready creates the release,
 # and the others add their files as they come. A manual run without a tag builds everything and
 # publishes nothing.
 name: Release
@@ -21,7 +21,7 @@ concurrency:
 env:
   TAG: ${{ github.event_name == 'push' && github.ref_name || github.event.inputs.tag }}
   GH_TOKEN: ${{ github.token }}
-  # Without the key, a trial still builds, only without the files of the updates.
+  # The keys are only given to the steps that sign. Without them, a trial still builds, only without the files of the updates.
   CONFIG: src-tauri/${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' && 'release' || 'tauri' }}.conf.json
 
 jobs:
@@ -30,6 +30,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -49,20 +51,22 @@ jobs:
     needs: check
     runs-on: windows-latest
     timeout-minutes: 60
-    env:
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
       - run: npx tauri build --no-bundle
       # Before the installer is made: it marks the program as installed, and able to update itself.
       - name: Keep the portable copy
         shell: bash
-        run: node .github/scripts/release.mjs collect win-x64-portable.exe target/release/rivftpultra.exe
+        run: node .github/scripts/release.mjs collect Windows-Portable.exe target/release/rivftpultra.exe
       - run: npx tauri bundle --bundles nsis --config ${{ env.CONFIG }}
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       - shell: bash
-        run: node .github/scripts/release.mjs collect win-x64-setup.exe target/release/bundle/nsis
+        run: node .github/scripts/release.mjs collect Windows-Setup.exe target/release/bundle/nsis
       - uses: ./.github/actions/publish
 
   linux:
@@ -71,40 +75,44 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: ubuntu-22.04, bundles: 'deb,appimage', deb: linux-amd64.deb }
+          - { runner: ubuntu-22.04, bundles: 'deb,appimage', deb: Ubuntu-Debian-Chromebook-x64.deb }
           # The Linux of many Chromebooks, and the Raspberry Pi.
-          - { runner: ubuntu-22.04-arm, bundles: deb, deb: linux-arm64.deb }
+          - { runner: ubuntu-22.04-arm, bundles: deb, deb: Chromebook-RaspberryPi-arm64.deb }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
-    env:
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
       - run: npx tauri build --bundles ${{ matrix.bundles }} --config ${{ env.CONFIG }}
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       - run: node .github/scripts/release.mjs collect ${{ matrix.deb }} target/release/bundle/deb
       - if: contains(matrix.bundles, 'appimage')
-        run: node .github/scripts/release.mjs collect linux-x86_64.AppImage target/release/bundle/appimage
+        run: node .github/scripts/release.mjs collect Linux.AppImage target/release/bundle/appimage
       - uses: ./.github/actions/publish
 
   macos:
     needs: check
     runs-on: macos-15-intel
     timeout-minutes: 90
-    env:
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
         with:
           targets: x86_64-apple-darwin aarch64-apple-darwin
       # One app for the Macs with an Intel processor and the ones with an Apple processor.
       - run: npx tauri build --target universal-apple-darwin --bundles app,dmg --config ${{ env.CONFIG }}
-      - run: node .github/scripts/release.mjs collect mac-universal.dmg target/universal-apple-darwin/release/bundle/dmg
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - run: node .github/scripts/release.mjs collect macOS.dmg target/universal-apple-darwin/release/bundle/dmg
       - if: env.CONFIG == 'src-tauri/release.conf.json'
-        run: node .github/scripts/release.mjs collect mac-universal.app.tar.gz target/universal-apple-darwin/release/bundle/macos
+        run: node .github/scripts/release.mjs collect macOS-update.app.tar.gz target/universal-apple-darwin/release/bundle/macos
       - uses: ./.github/actions/publish
 
   android:
@@ -113,6 +121,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
         with:
           targets: aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
@@ -140,7 +150,7 @@ jobs:
             sleep "$wait"
           done
           rm -f "$RUNNER_TEMP/release.jks"
-      - run: node .github/scripts/release.mjs collect android.apk src-tauri/gen/android/app/build/outputs/apk/universal/release
+      - run: node .github/scripts/release.mjs collect Android.apk src-tauri/gen/android/app/build/outputs/apk/universal/release
       - uses: ./.github/actions/publish
 
   ios:
@@ -149,6 +159,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - name: Use the most recent Xcode 26
         run: |
           xcode="$(find /Applications -maxdepth 1 -name 'Xcode_26*.app' | sort -V | tail -n 1)"
@@ -159,3 +171,14 @@ jobs:
           targets: aarch64-apple-ios
       - run: bash .github/scripts/ios.sh
       - uses: ./.github/actions/publish
+
+  tidy:
+    needs: [windows, linux, macos, android, ios]
+    if: github.event_name == 'push' || github.event.inputs.tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: node .github/scripts/release.mjs tidy

@@ -30,4 +30,4 @@ rm -rf "$app/_CodeSignature" "$app/embedded.mobileprovision"
 codesign --force --deep --sign - --timestamp=none "$app"
 codesign --verify --strict "$app"
 (cd "$work" && zip -qry app.ipa Payload)
-node .github/scripts/release.mjs collect ios.ipa "$work/app.ipa"
+node .github/scripts/release.mjs collect iPhone-iPad.ipa "$work/app.ipa"

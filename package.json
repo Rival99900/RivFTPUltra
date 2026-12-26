@@ -1,7 +1,7 @@
 {
   "name": "rivftpultra",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "A modern FTP, FTPS and SFTP client that shows hidden files, in English and French.",
   "license": "MIT",
   "author": "Rival99900",

@@ -72,6 +72,8 @@ android {
     buildFeatures {
         buildConfig = true
     }
+    // The engine travels compressed: the APK to download is half the size.
+    packaging.jniLibs.useLegacyPackaging = true
 }
 
 kotlin {

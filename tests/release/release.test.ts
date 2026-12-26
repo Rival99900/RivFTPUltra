@@ -32,6 +32,7 @@ else if (action === 'view') {
   const names = fs.readdirSync(dir).filter((name) => name !== 'notes');
   console.log(JSON.stringify({ assets: names.map((name) => ({ name })) }));
 } else if (action === 'edit') fs.copyFileSync(after('--notes-file'), path.join(dir, 'notes'));
+else if (action === 'delete-asset') fs.rmSync(path.join(dir, rest[1]));
 else if (action === 'upload') {
   for (const file of rest.slice(1).filter((item) => item !== '--clobber')) {
     const target = path.join(dir, path.basename(file));
@@ -58,14 +59,14 @@ function github() {
   mkdirSync(join(root, 'bin'));
   writeFileSync(join(root, 'bin/gh'), fakeGh);
   chmodSync(join(root, 'bin/gh'), 0o755);
-  const publish = async (platform: string, files: string[]) => {
+  const publish = async (platform: string, files: string[], step = 'publish') => {
     const cwd = join(root, platform);
     mkdirSync(join(cwd, 'out'), { recursive: true });
     for (const name of ['package.json', 'CHANGELOG.md']) cpSync(name, join(cwd, name));
     for (const name of files) writeFileSync(join(cwd, 'out', fileName(version, name)), `content of ${name}`);
     const PATH = `${join(root, 'bin')}${delimiter}${process.env.PATH}`;
     const env = { ...process.env, PATH, TAG: tag, FAKE_GITHUB: home, PAUSE: '5' };
-    return (await run(process.execPath, [script, 'publish'], { cwd, env })).stdout;
+    return (await run(process.execPath, [script, step], { cwd, env })).stdout;
   };
   const read = (name: string) => readFileSync(join(home, tag, name), 'utf8');
   return { publish, read, has: (name: string) => existsSync(join(home, tag, name)) };
@@ -78,13 +79,13 @@ it('finds the part of the changelog about one version', () => {
 });
 
 it('gives both kinds of Macs the same file', () => {
-  const list = latest('1.0.0', '', { [fileName('1.0.0', 'mac-universal.app.tar.gz')]: 'signed' });
+  const list = latest('1.0.0', '', { [fileName('1.0.0', 'macOS-update.app.tar.gz')]: 'signed' });
   expect(Object.keys(list.platforms)).toEqual(['darwin-x86_64', 'darwin-aarch64']);
 });
 
 it('publishes the first platform alone, then the others as they come', { timeout: 30_000 }, async () => {
   const { publish, read, has } = github();
-  expect(await publish('android', ['android.apk'])).toContain('Still expected: win-x64-setup.exe');
+  expect(await publish('android', ['Android.apk'])).toContain('Still expected: Windows-Setup.exe');
   expect(read('notes')).toContain('Some files are still being built');
   expect(JSON.parse(read('latest.json')).platforms).toEqual({});
   // iPhones keep seeing the version before.
@@ -92,20 +93,33 @@ it('publishes the first platform alone, then the others as they come', { timeout
 
   // Two platforms end at the same moment, and both are in the list of the updates.
   await Promise.all([
-    publish('windows', ['win-x64-setup.exe', 'win-x64-setup.exe.sig', 'win-x64-portable.exe']),
-    publish('mac', ['mac-universal.dmg', 'mac-universal.app.tar.gz', 'mac-universal.app.tar.gz.sig']),
+    publish('windows', ['Windows-Setup.exe', 'Windows-Setup.exe.sig', 'Windows-Portable.exe']),
+    publish('mac', ['macOS.dmg', 'macOS-update.app.tar.gz', 'macOS-update.app.tar.gz.sig']),
   ]);
   const { platforms } = JSON.parse(read('latest.json'));
   expect(Object.keys(platforms).sort()).toEqual(['darwin-aarch64', 'darwin-x86_64', 'windows-x86_64']);
-  expect(platforms['windows-x86_64'].signature).toBe('content of win-x64-setup.exe.sig');
+  expect(platforms['windows-x86_64'].signature).toBe('content of Windows-Setup.exe.sig');
 
-  await publish('ios', ['ios.ipa']);
+  await publish('ios', ['iPhone-iPad.ipa']);
   const { versions } = JSON.parse(read('altstore-source.json')).apps[0];
   expect(versions.map((item: { version: string }) => item.version)).toEqual([version, '0.0.9']);
-  expect(versions[0].size).toBe('content of ios.ipa'.length);
+  expect(versions[0].size).toBe('content of iPhone-iPad.ipa'.length);
 
-  const last = await publish('linux', ['linux-x86_64.AppImage', 'linux-amd64.deb', 'linux-arm64.deb']);
+  const last = await publish('linux', [
+    'Linux.AppImage',
+    'Linux.AppImage.sig',
+    'Ubuntu-Debian-Chromebook-x64.deb',
+    'Chromebook-RaspberryPi-arm64.deb',
+  ]);
   expect(last).toContain('The release is complete.');
   expect(read('notes')).not.toContain('still being built');
   expect(has('latest.json')).toBe(true);
+
+  // People see no signature, and one platform can still be built again later.
+  await publish('linux', [], 'tidy');
+  expect(has(fileName(version, 'Windows-Setup.exe.sig'))).toBe(false);
+  await publish('android', ['Android.apk']);
+  const kept = JSON.parse(read('latest.json')).platforms;
+  expect(Object.keys(kept)).toHaveLength(4);
+  expect(kept['windows-x86_64'].signature).toBe('content of Windows-Setup.exe.sig');
 });

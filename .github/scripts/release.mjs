@@ -2,6 +2,7 @@
 // Everything a release needs, one step at a time:
 //   check                  the versions, the changelog and the secrets agree with TAG
 //   collect <name> <path>  puts a built file (or the one of a folder) in out/, with its public name
+//   tidy                   once every platform is there, removes the files that only served to publish
 //   publish                adds out/ to the release of TAG, without waiting for the other platforms
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -18,23 +19,24 @@ const TAG = process.env.TAG ?? '';
 
 /** What a release holds: the end of each file, and who it is for. */
 export const downloads = [
-  ['win-x64-setup.exe', 'Windows 10 and 11, installer'],
-  ['win-x64-portable.exe', 'Windows, nothing to install'],
-  ['linux-x86_64.AppImage', 'Linux, any distribution'],
-  ['linux-amd64.deb', 'Debian, Ubuntu, Mint, Chromebook (Intel, AMD)'],
-  ['linux-arm64.deb', 'Chromebook (ARM), Raspberry Pi'],
-  ['mac-universal.dmg', 'macOS 11 and later, Intel and Apple processors'],
-  ['android.apk', 'Android 8 and later'],
-  ['ios.ipa', 'iPhone and iPad, iOS 15 and later'],
+  ['Windows-Setup.exe', 'Windows 10 and 11, installer'],
+  ['Windows-Portable.exe', 'Windows, nothing to install'],
+  ['Linux.AppImage', 'Linux, any distribution'],
+  ['Ubuntu-Debian-Chromebook-x64.deb', 'Debian, Ubuntu, Mint, Chromebook (Intel, AMD)'],
+  ['Chromebook-RaspberryPi-arm64.deb', 'Chromebook (ARM), Raspberry Pi'],
+  ['macOS.dmg', 'macOS 11 and later, every Mac (Intel, M1 and later)'],
+  ['Android.apk', 'Android 8 and later'],
+  ['iPhone-iPad.ipa', 'iPhone and iPad, iOS 15 and later'],
 ];
 
 /** The files that installed copies download to replace themselves. */
 const updaters = {
-  'win-x64-setup.exe': ['windows-x86_64'],
-  'linux-x86_64.AppImage': ['linux-x86_64'],
-  'mac-universal.app.tar.gz': ['darwin-x86_64', 'darwin-aarch64'],
+  'Windows-Setup.exe': ['windows-x86_64'],
+  'Linux.AppImage': ['linux-x86_64'],
+  'macOS-update.app.tar.gz': ['darwin-x86_64', 'darwin-aarch64'],
 };
 
+const signed = (names, end) => names.some((name) => name.endsWith(`-${end}.sig`));
 const version = () => JSON.parse(readFileSync('package.json', 'utf8')).version;
 export const fileName = (number, end) => `RivFTPUltra-${number}-${end}`;
 const link = (number, end) => `${SITE}/releases/download/v${number}/${fileName(number, end)}`;
@@ -86,7 +88,7 @@ export function altstore(number, news, file, before, date = new Date()) {
     buildVersion: number,
     date: date.toISOString(),
     localizedDescription: news,
-    downloadURL: link(number, 'ios.ipa'),
+    downloadURL: link(number, 'iPhone-iPad.ipa'),
     size: file.length,
     sha256: createHash('sha256').update(file).digest('hex'),
     minOSVersion: '15.0',
@@ -205,7 +207,7 @@ async function publish() {
 
   // The iPhone source: the versions before come from the release before.
   const source = join(work, 'altstore-source.json');
-  const ipa = join(OUT, fileName(number, 'ios.ipa'));
+  const ipa = join(OUT, fileName(number, 'iPhone-iPad.ipa'));
   if (existsSync(ipa) || !(await names()).includes('altstore-source.json')) {
     const list = JSON.parse(
       await gh(['release', 'list', '--exclude-drafts', '--limit', '20', '--json', 'tagName']),
@@ -230,11 +232,22 @@ async function publish() {
     } else if (kept) await gh(['release', 'upload', TAG, source], { tries: 1, quiet: true });
   }
 
+  // A finished release keeps its signatures in latest.json only.
+  const kept = mkdtempSync(join(work, 'kept-'));
+  const held = await names();
+  if (Object.keys(updaters).some((end) => held.includes(fileName(number, end)) && !signed(held, end)))
+    await gh(['release', 'download', TAG, '--pattern', 'latest.json', '--dir', kept], { quiet: true });
+  const old = existsSync(join(kept, 'latest.json'))
+    ? JSON.parse(readFileSync(join(kept, 'latest.json'), 'utf8')).platforms
+    : {};
+
   // The list for the updates and the notes are made from what the release holds now, and made
   // again when another platform came at the same time.
   let seen = await names();
   for (;;) {
     const signatures = {};
+    for (const [end, [system]] of Object.entries(updaters))
+      if (old[system]) signatures[fileName(number, end)] = old[system].signature;
     for (const name of seen.filter((item) => item.endsWith('.sig'))) {
       const dir = mkdtempSync(join(work, 'sig-'));
       await gh(['release', 'download', TAG, '--pattern', name, '--dir', dir]);
@@ -260,10 +273,32 @@ async function publish() {
   console.log(left.length > 0 ? `Still expected: ${left.join(', ')}` : 'The release is complete.');
 }
 
+/** The signatures are in latest.json by now: people only see files that they can use. */
+async function tidy() {
+  const number = version();
+  const { assets } = JSON.parse(await gh(['release', 'view', TAG, '--json', 'assets']));
+  const seen = assets.map(({ name }) => name);
+  const missing = [...downloads.map(([end]) => end), ...Object.keys(updaters)]
+    .map((end) => fileName(number, end))
+    .filter((name) => !seen.includes(name));
+  if (missing.length > 0) stop(`The release has no ${missing.join(', ')}`);
+  const work = mkdtempSync(join(tmpdir(), 'release-'));
+  await gh(['release', 'download', TAG, '--pattern', 'latest.json', '--dir', work]);
+  const { platforms } = JSON.parse(readFileSync(join(work, 'latest.json'), 'utf8'));
+  const unknown = Object.values(updaters)
+    .flat()
+    .filter((system) => !platforms[system]);
+  if (unknown.length > 0) stop(`latest.json has nothing for ${unknown.join(', ')}`);
+  for (const name of seen.filter((item) => item.endsWith('.sig')))
+    await gh(['release', 'delete-asset', TAG, name, '--yes']);
+  console.log(`${TAG} is complete: ${downloads.length} files to choose from.`);
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const [step, ...args] = process.argv.slice(2);
   if (step === 'check') check();
   else if (step === 'collect') collect(args[0], args[1]);
   else if (step === 'publish') await publish();
+  else if (step === 'tidy') await tidy();
   else stop(`Unknown step ${step}`);
 }
