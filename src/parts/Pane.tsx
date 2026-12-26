@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -440,17 +441,7 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
         >
           <Icon name="up" />
         </button>
-        <div className="crumbs">
-          {path.map((part, index) => (
-            <button
-              key={part.path}
-              disabled={index === path.length - 1}
-              onClick={() => void go(tab.id, side, part.path)}
-            >
-              {part.name}
-            </button>
-          ))}
-        </div>
+        <Crumbs parts={path} choose={(folder) => void go(tab.id, side, folder)} />
         <button
           className={favorite ? 'round starred' : 'round'}
           aria-label={t('favorites')}
@@ -654,5 +645,48 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
         )}
       </footer>
     </section>
+  );
+}
+
+/** The folders above this one. When there are too many, the end shows and the start is a scroll away. */
+function Crumbs({
+  parts,
+  choose,
+}: {
+  parts: { name: string; path: string }[];
+  choose: (path: string) => void;
+}) {
+  const row = useRef<HTMLDivElement>(null);
+  const [cut, setCut] = useState(false);
+  const here = parts.at(-1)?.path;
+  useLayoutEffect(() => {
+    const box = row.current!;
+    const showEnd = () => {
+      box.scrollLeft = box.scrollWidth;
+      setCut(box.scrollLeft > 0);
+    };
+    showEnd();
+    const watch = new ResizeObserver(showEnd);
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, [here]);
+  return (
+    <div
+      ref={row}
+      className={cut ? 'crumbs cut-start' : 'crumbs'}
+      onScroll={(event) => setCut(event.currentTarget.scrollLeft > 0)}
+      onWheel={(event) => (event.currentTarget.scrollLeft += event.deltaX || event.deltaY)}
+    >
+      {parts.map((part, index) => (
+        <button
+          key={part.path}
+          title={part.path}
+          disabled={index === parts.length - 1}
+          onClick={() => choose(part.path)}
+        >
+          {part.name}
+        </button>
+      ))}
+    </div>
   );
 }

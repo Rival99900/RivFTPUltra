@@ -1,5 +1,7 @@
 .pane {
   display: grid;
+  /* Without this, a long path would push the pane wider than its place. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
   min-width: 0;
   min-height: 0;
@@ -97,11 +99,15 @@
 .crumbs {
   display: flex;
   align-items: center;
-  /* The end of a long path matters more than its start. */
-  justify-content: flex-start;
   flex: 1;
   min-width: 0;
-  overflow: hidden;
+  overflow: auto hidden;
+  scrollbar-width: none;
+
+  /* The start of a long path is a scroll away. */
+  &.cut-start {
+    mask-image: linear-gradient(to right, transparent, #000 28px);
+  }
 
   button {
     padding: 4px 5px;
@@ -110,7 +116,8 @@
     color: var(--ink-2);
     overflow: hidden;
     text-overflow: ellipsis;
-    flex-shrink: 1;
+    flex: none;
+    max-width: 100%;
 
     &:hover:not(:disabled) {
       background: var(--bank-2);
@@ -120,7 +127,6 @@
     &:disabled {
       color: var(--ink);
       font-weight: 600;
-      flex-shrink: 0.2;
     }
 
     &:not(:first-child)::before {

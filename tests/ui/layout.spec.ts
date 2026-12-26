@@ -1,5 +1,6 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
-import { expect, test } from './person';
+import { expect, test, workFolder } from './person';
 
 /** The parts whose content is wider than the room they have, with no way to scroll to it. */
 const tooWide = (page: Page) =>
@@ -7,7 +8,7 @@ const tooWide = (page: Page) =>
     [...document.querySelectorAll('body *')]
       .filter((box) => {
         const { overflowX, textOverflow, display } = getComputedStyle(box);
-        if (display === 'none' || display === 'inline' || box.closest('svg, .cm-editor, .stream'))
+        if (display === 'none' || display === 'inline' || box.closest('svg, input, .cm-editor, .stream'))
           return false;
         if (['auto', 'scroll'].includes(overflowX) || textOverflow === 'ellipsis') return false;
         return box.clientWidth > 0 && box.scrollWidth > box.clientWidth + 1;
@@ -48,6 +49,34 @@ for (const [size, width, height] of [
 
       await person.with({ port: 2101, name: profile.name }, { port: 2104, name: 'Other' });
       expect(await tooWide(page)).toEqual([]);
+
+      // Deep folders and long names, on both sides, stay there for all the dialogs.
+      const long = 'a-folder-with-quite-a-long-name';
+      const deep = `${long}/another-${long}/last-${long}`;
+      const file = `hello-${'long-name-'.repeat(9)}.txt`;
+      const disk = workFolder('pureftpd', `wide-${width}-${lang}`);
+      for (const root of [person.computer.home, disk]) {
+        mkdirSync(`${root}/${deep}`, { recursive: true });
+        writeFileSync(`${root}/${deep}/${file}`, 'hello');
+      }
+      for (const [bank, root] of [
+        ['remote', `/work/wide-${width}-${lang}`],
+        ['local', person.computer.home],
+      ]) {
+        if (width < 700)
+          await page
+            .getByRole('tab')
+            .nth(bank === 'local' ? 0 : 1)
+            .click();
+        await page.locator(`.bank-${bank} .list`).click();
+        await page.keyboard.press('Control+l');
+        await person.dialog().getByRole('textbox').fill(`${root}/${deep}`);
+        await page.keyboard.press('Enter');
+        await expect(page.locator(`.bank-${bank} .row`)).toHaveCount(1);
+        expect(await tooWide(page), `deep ${bank}`).toEqual([]);
+        // The folder in front of us shows, not the start of its path.
+        await expect(page.locator(`.bank-${bank} .crumbs button`).last()).toBeInViewport({ ratio: 0.9 });
+      }
       for (const [index, name] of dialogs.entries()) {
         const button = page.locator('.toolbar button:not([aria-pressed])').nth(index);
         await button.click();
@@ -57,13 +86,13 @@ for (const [size, width, height] of [
         await expect(person.dialog()).toHaveCount(0);
       }
       // The menus and the questions about files.
-      const file = page.locator('.bank-local .row').filter({ hasText: 'hello.txt' });
+      const item = page.locator('.bank-local .row').first();
       if (width > 700) {
-        await file.click({ button: 'right' });
+        await item.click({ button: 'right' });
         expect(await tooWide(page), 'menu').toEqual([]);
         await page.keyboard.press('Escape');
         for (const key of ['F2', 'Delete', 'Control+k']) {
-          await file.click();
+          await item.click();
           await page.keyboard.press(key);
           await expect(person.dialog(), key).toBeVisible();
           expect(await tooWide(page), key).toEqual([]);

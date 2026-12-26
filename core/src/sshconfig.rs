@@ -42,7 +42,8 @@ pub fn read(text: &str, home: &Path) -> Vec<(Profile, Option<String>)> {
                     .find_map(|(_, values)| values.iter().find(|(name, _)| name == key).map(|(_, value)| value.clone()))
             };
             let key_file = find("identityfile").map_or_else(String::new, |path| match path.strip_prefix("~/") {
-                Some(rest) => home.join(rest).display().to_string(),
+                // Piece by piece, so that Windows gets its own separators.
+                Some(rest) => rest.split('/').fold(home.to_owned(), |path, part| path.join(part)).display().to_string(),
                 None => path,
             });
             let profile = Profile {
@@ -81,6 +82,7 @@ mod tests {
         );
         let (web, jump) = &found[1];
         assert_eq!((web.host.as_str(), web.port, web.user.as_str()), ("10.0.0.5", 2222, "admin"));
-        assert_eq!((web.key_file.as_str(), jump.as_deref()), ("/home/riv/.ssh/web", Some("gate")));
+        // Compared as paths: Windows writes them with other separators.
+        assert_eq!((Path::new(&web.key_file), jump.as_deref()), (Path::new("/home/riv/.ssh/web"), Some("gate")));
     }
 }
