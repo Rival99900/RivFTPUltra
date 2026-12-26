@@ -713,13 +713,12 @@ async fn rights_reach_what_is_inside() {
     let bench = Bench::new();
     let session = bench.connect(VSFTPD).await;
     let (dir, disk) = VSFTPD.work("reach");
-    std::fs::create_dir(disk.join("a")).unwrap();
-    std::fs::create_dir(disk.join("a/b")).unwrap();
-    std::fs::write(disk.join("a/b/x.txt"), "x").unwrap();
-    // The account of the server must own what it changes.
-    std::process::Command::new("chown").arg("-R").arg("rivlab").arg(&disk).status().unwrap();
+    // Made through the server: an account only changes the rights of what it owns.
+    for (action, path) in [("remote.mkdir", "a"), ("remote.mkdir", "a/b"), ("remote.create", "a/b/x.txt")] {
+        bench.call(action, json!({ "session": session, "path": format!("{dir}/{path}") })).await;
+    }
     let mode = |path: &str| std::fs::metadata(disk.join(path)).unwrap().permissions().mode() & 0o777;
-    for (reach, bits, folder, file) in [("files", 0o640, 0o777, 0o640), ("folders", 0o750, 0o750, 0o640)] {
+    for (reach, bits, folder, file) in [("files", 0o640, 0o777, 0o640), ("folders", 0o755, 0o755, 0o640)] {
         let targets = json!([{ "path": format!("{dir}/a"), "kind": "dir" }]);
         let args =
             json!({ "session": session, "task": "t", "path": "/", "targets": targets, "mode": bits, "reach": reach });
