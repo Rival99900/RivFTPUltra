@@ -80,7 +80,7 @@ export function ConnectForm(props: { profile: Profile; password?: string; close:
         <label>
           {t('host')}
           <input
-            autoFocus={!known}
+            autoFocus={!known && !props.profile.host}
             required
             value={profile.host}
             spellCheck={false}
@@ -112,6 +112,7 @@ export function ConnectForm(props: { profile: Profile; password?: string; close:
           {t(ssh && profile.keyFile && !agent ? 'passphrase' : 'password')}
           <input
             type="password"
+            autoFocus={!known && props.profile.host !== ''}
             disabled={ssh && agent}
             value={password}
             autoComplete="off"

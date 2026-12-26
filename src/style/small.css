@@ -122,6 +122,15 @@
     display: none;
   }
 
+  /* The lock is already on the page above. A missing one still says so in full. */
+  .bank-remote:has(.chip.safe) {
+    grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+
+    .pane-head {
+      display: none;
+    }
+  }
+
   .deeper {
     display: none;
   }

@@ -297,7 +297,7 @@
   }
 }
 
-.row.tile {
+.pane .row.tile {
   right: auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr);

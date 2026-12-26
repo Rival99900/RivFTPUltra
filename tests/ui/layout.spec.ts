@@ -85,6 +85,11 @@ test('a phone shows one side at a time, and works with a finger', async ({ brows
   await row('logs').tap();
   await row('access.log').tap();
   await expect(row('access.log')).toHaveAttribute('aria-selected', 'true');
+  // In the gallery, each name is under its picture.
+  await page.locator('.bank-remote .view').tap();
+  const picture = (await row('access.log').locator('.thumb').boundingBox())!;
+  const name = (await row('access.log').locator('.col-name').boundingBox())!;
+  expect(name.y).toBeGreaterThanOrEqual(picture.y + picture.height);
   await page.locator('.river').getByRole('button', { name: 'Get' }).tap();
   await expect(page.locator('.job.done')).toHaveCount(1);
   await page.getByRole('tab', { name: 'This computer' }).tap();

@@ -21,6 +21,8 @@ concurrency:
 env:
   TAG: ${{ github.event_name == 'push' && github.ref_name || github.event.inputs.tag }}
   GH_TOKEN: ${{ github.token }}
+  # Without the key, a trial still builds, only without the files of the updates.
+  CONFIG: src-tauri/${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' && 'release' || 'tauri' }}.conf.json
 
 jobs:
   check:
@@ -58,7 +60,7 @@ jobs:
       - name: Keep the portable copy
         shell: bash
         run: node .github/scripts/release.mjs collect win-x64-portable.exe target/release/rivftpultra.exe
-      - run: npx tauri bundle --bundles nsis --config src-tauri/release.conf.json
+      - run: npx tauri bundle --bundles nsis --config ${{ env.CONFIG }}
       - shell: bash
         run: node .github/scripts/release.mjs collect win-x64-setup.exe target/release/bundle/nsis
       - uses: ./.github/actions/publish
@@ -80,7 +82,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup
-      - run: npx tauri build --bundles ${{ matrix.bundles }} --config src-tauri/release.conf.json
+      - run: npx tauri build --bundles ${{ matrix.bundles }} --config ${{ env.CONFIG }}
       - run: node .github/scripts/release.mjs collect ${{ matrix.deb }} target/release/bundle/deb
       - if: contains(matrix.bundles, 'appimage')
         run: node .github/scripts/release.mjs collect linux-x86_64.AppImage target/release/bundle/appimage
@@ -99,9 +101,10 @@ jobs:
         with:
           targets: x86_64-apple-darwin aarch64-apple-darwin
       # One app for the Macs with an Intel processor and the ones with an Apple processor.
-      - run: npx tauri build --target universal-apple-darwin --bundles app,dmg --config src-tauri/release.conf.json
+      - run: npx tauri build --target universal-apple-darwin --bundles app,dmg --config ${{ env.CONFIG }}
       - run: node .github/scripts/release.mjs collect mac-universal.dmg target/universal-apple-darwin/release/bundle/dmg
-      - run: node .github/scripts/release.mjs collect mac-universal.app.tar.gz target/universal-apple-darwin/release/bundle/macos
+      - if: env.CONFIG == 'src-tauri/release.conf.json'
+        run: node .github/scripts/release.mjs collect mac-universal.app.tar.gz target/universal-apple-darwin/release/bundle/macos
       - uses: ./.github/actions/publish
 
   android:
