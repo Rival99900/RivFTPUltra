@@ -13,7 +13,7 @@
 <a href="#install"><img src="https://img.shields.io/badge/systems-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20iOS-0b7791?style=flat-square&labelColor=0b2e3a" alt="Windows, macOS, Linux, Android, iOS"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0b7791?style=flat-square&labelColor=0b2e3a" alt="License MIT"></a>
 
-<a href="#features">Features</a>&nbsp; · &nbsp;<a href="#install">Download</a>&nbsp; · &nbsp;<a href="#good-to-know">Good to know</a>&nbsp; · &nbsp;<a href="#build-it">Build it</a>&nbsp; · &nbsp;<a href="#support">Support</a>
+<a href="#whats-new-in-11">What's new</a>&nbsp; · &nbsp;<a href="#features">Features</a>&nbsp; · &nbsp;<a href="#on-your-ps4-or-ps5">Consoles</a>&nbsp; · &nbsp;<a href="#install">Download</a>&nbsp; · &nbsp;<a href="#good-to-know">Good to know</a>&nbsp; · &nbsp;<a href="#build-it">Build it</a>&nbsp; · &nbsp;<a href="#support">Support</a>
 
 English&nbsp; · &nbsp;<a href="README.fr.md">Français</a>
 
@@ -23,11 +23,60 @@ English&nbsp; · &nbsp;<a href="README.fr.md">Français</a>
 
 </div>
 
+## What's new in 1.1
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+<img src="assets/icons/console.svg" width="30" alt="">
+
+**Made for consoles too**
+
+Go straight to your saves, trophies, games or homebrew. Folders such as `CUSA90001` show the name and the cover of the game, and accounts show their name.
+
+</td>
+<td width="50%" valign="top">
+
+<img src="assets/icons/hidden.svg" width="30" alt="">
+
+**Every hidden file, in one place**
+
+One button looks through the server and lists all that is hidden. What a console leaves out of its lists shows up as _name only_.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+<img src="assets/icons/info.svg" width="30" alt="">
+
+**Properties**
+
+The real size of folders, what they contain, the full path, the owner and the SHA-256 of a file, on both sides.
+
+</td>
+<td width="50%" valign="top">
+
+<img src="assets/icons/find.svg" width="30" alt="">
+
+**Find words inside the files**
+
+The search looks at the names, at the text of the files, or only at hidden items.
+
+</td>
+</tr>
+</table>
+
+Also new: back and forward like in a browser, copies and new files on your computer, rights applied to all that a folder contains, saved servers that can be duplicated, and favorites that no longer fail. The [changelog](CHANGELOG.md) has the full list.
+
 ## Features
 
 <table>
 <tr>
 <td width="50%" valign="top">
+
+<img src="assets/icons/pages.svg" width="30" alt="">
 
 **Several pages, like a browser**
 
@@ -35,6 +84,8 @@ One page for each server, with its own color. Duplicate a page, close it, or ope
 
 </td>
 <td width="50%" valign="top">
+
+<img src="assets/icons/servers.svg" width="30" alt="">
 
 **Two servers side by side**
 
@@ -45,12 +96,16 @@ The left side can show another server instead of your computer. Files go from on
 <tr>
 <td width="50%" valign="top">
 
+<img src="assets/icons/undo.svg" width="30" alt="">
+
 **Deletions you can undo**
 
 What you delete on a server moves to a hidden bin, and one click brings it back. If the server refuses a bin, the app says so and asks first.
 
 </td>
 <td width="50%" valign="top">
+
+<img src="assets/icons/live.svg" width="30" alt="">
 
 **Live folder**
 
@@ -61,12 +116,16 @@ Choose a folder of your computer: each file you save in it goes to the server at
 <tr>
 <td width="50%" valign="top">
 
+<img src="assets/icons/transfer.svg" width="30" alt="">
+
 **Transfers that finish**
 
 Several files at once, pause, resume after a cut, a speed limit, and a question before anything is replaced. If you want, each file is compared on both sides with SHA-256, on the servers that can do it.
 
 </td>
 <td width="50%" valign="top">
+
+<img src="assets/icons/edit.svg" width="30" alt="">
 
 **Edit on the server**
 
@@ -77,12 +136,16 @@ Here, with colors and the previous versions one click away, or in your own progr
 <tr>
 <td width="50%" valign="top">
 
+<img src="assets/icons/files.svg" width="30" alt="">
+
 **Tools for many files**
 
-A gallery with the pictures, renaming with a preview, search with hidden files included, comparison of both sides, space used, favorites.
+A gallery with the pictures, renaming with a preview, search in the names and in the text, comparison of both sides, space used, properties, favorites.
 
 </td>
 <td width="50%" valign="top">
+
+<img src="assets/icons/start.svg" width="30" alt="">
 
 **Simple to start**
 
@@ -92,6 +155,8 @@ Choose "Website", "SSH server", "Console" or "NAS", paste an address, or let the
 </tr>
 <tr>
 <td colspan="2" valign="top">
+
+<img src="assets/icons/safe.svg" width="30" alt="">
 
 **Safe by default**
 
@@ -111,10 +176,27 @@ FTP never defined what a hidden file is. Each server hides what it wants, in its
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | hides names that start with a dot (vsftpd, Pure-FTPd)   | asks for the full list with `LIST -la`, next to the normal one                            |
 | ignores `LIST -la`, or its file connections are blocked | asks through the command channel with `STAT -la`                                          |
-| never lists certain files (ProFTPD `HideFiles`)         | **Look deeper** asks for about sixty common names, plus yours, and shows those that exist |
+| never lists certain files (ProFTPD `HideFiles`)         | **Look deeper** asks for about fifty common names, plus yours, and shows those that exist |
+| leaves out what it cannot describe (consoles)           | asks for the names alone with `NLST`, and marks them _name only_                          |
 | does not list a folder                                  | opens it when you type its path                                                           |
 
 It works within the rights of your account. What the server forbids stays closed, and the app tells you so in plain words.
+
+### On your PS4 or PS5
+
+Start an FTP server on your own console (GoldHEN has one), choose **Console** in RivFTPUltra, and type its address.
+
+| Folders of the console                         | Games by their name                           |
+| ---------------------------------------------- | --------------------------------------------- |
+| ![Folders](docs/images/console-places-en.webp) | ![Games](docs/images/console-games-en.webp)   |
+| **Every hidden file**                          | **Properties**                                |
+| ![Hidden](docs/images/console-hidden-en.webp)  | ![Properties](docs/images/properties-en.webp) |
+
+- **Saves, trophies, games, updates, screenshots, homebrew, USB keys:** each one is a click away, for each account of the console.
+- **Names and covers** are read from the console itself, from its `param.sfo` files. Nothing is asked on the internet.
+- **What the console hides:** its servers often drop, without a word, the items that they cannot describe. RivFTPUltra asks for the names in another way and shows them.
+- **Folders of the system** ask for a clear yes before they are changed or deleted, because the console may no longer start without them.
+- **The bin stays on the same disk,** so that a deletion can be undone on `/data` as well as on a USB key.
 
 ### In pictures
 
@@ -126,7 +208,7 @@ It works within the rights of your account. What the server forbids stays closed
 
 ## Install
 
-Get the file for your system from the [latest release](https://github.com/Rival99900/RivFTPUltra/releases/latest). While a release is being built, its files appear one after the other. Each name starts with the version, such as `RivFTPUltra-1.0.0-Windows-Setup.exe`.
+Get the file for your system from the [latest release](https://github.com/Rival99900/RivFTPUltra/releases/latest). While a release is being built, its files appear one after the other. Each name starts with the version, such as `RivFTPUltra-1.1.0-Windows-Setup.exe`.
 
 | System                       | File                                 | Updates                    |
 | ---------------------------- | ------------------------------------ | -------------------------- |
@@ -161,8 +243,9 @@ https://github.com/Rival99900/RivFTPUltra/releases/latest/download/altstore-sour
 ## Good to know
 
 - FTPS needs TLS 1.2 or later. Very old servers with TLS 1.0 are refused.
-- The bin of a server is the folder `.rivftp-trash` in the home of your account. It takes up space until you empty it.
+- The bin of a server is the folder `.rivftp-trash` in the home of your account, or on each disk of a console. It takes up space until you empty it.
 - Between two servers, the files go through your computer, so its connection sets the speed.
+- An item marked _name only_ is one that the server refuses to describe. RivFTPUltra shows that it exists, but it cannot give you rights that the server does not have.
 - When you stop an upload, the part already sent stays on the server.
 - Phones have no keychain that the app can use: passwords stay in its private folder, which other apps cannot open.
 - On phones, keep the app open during a transfer. The screen stays on by itself.
@@ -180,6 +263,8 @@ https://github.com/Rival99900/RivFTPUltra/releases/latest/download/altstore-sour
 | <kbd>Ctrl</kbd> <kbd>Enter</kbd>                                                         | Send or get the selection          |
 | <kbd>Ctrl</kbd> <kbd>C</kbd>, <kbd>X</kbd>, <kbd>V</kbd>                                 | Copy, cut, paste, across pages too |
 | <kbd>Enter</kbd>, <kbd>Backspace</kbd>, <kbd>Ctrl</kbd> <kbd>L</kbd>                     | Open, go up, go to a folder        |
+| <kbd>Alt</kbd> <kbd>←</kbd>, <kbd>→</kbd>, <kbd>↑</kbd>                                  | Previous folder, next one, parent  |
+| <kbd>Space</kbd>, <kbd>Alt</kbd> <kbd>Enter</kbd>                                        | Look at a file, properties         |
 | <kbd>F2</kbd>, <kbd>Delete</kbd>, <kbd>Shift</kbd> <kbd>Delete</kbd>                     | Rename, delete, delete for good    |
 | <kbd>Ctrl</kbd> <kbd>H</kbd>, <kbd>F5</kbd>                                              | Show or hide hidden files, refresh |
 
@@ -212,19 +297,19 @@ Put your own trials in `local/`: Git ignores it.
 ```sh
 npm test                         # a few seconds, nothing to install
 sudo tests/servers/install.sh    # once, on Debian or Ubuntu
-npm run lab                      # starts six real servers on this computer
+npm run lab                      # starts seven servers on this computer
 npm run test:servers             # the engine against them
 npm run test:ui                  # the interface, in a browser, on the same servers
 ```
 
-The lab runs vsftpd (with and without encryption), ProFTPD, Pure-FTPd, OpenSSH and a small server that behaves like the ones on homebrew consoles. Each hides files in a different way. The tests run side by side, so all of them end in less than a minute once built.
+The lab runs vsftpd (with and without encryption), ProFTPD, Pure-FTPd, OpenSSH and two small servers that behave like the ones on homebrew consoles. Each hides files in a different way. The tests run side by side, so all of them end in less than a minute once built.
 
 ### Releases
 
 <details>
 <summary>How a version is published</summary>
 
-Push a tag such as `v1.0.0`. The first system that is ready creates the release, and the others add their files when they are done. When GitHub has no Mac to give, the jobs that wait are asked again, up to 50 times. The [Release workflow](.github/workflows/release.yml) needs four secrets:
+Push a tag such as `v1.1.0`. The first system that is ready creates the release, and the others add their files when they are done. When GitHub has no Mac to give, the jobs that wait are asked again, up to 50 times. The [Release workflow](.github/workflows/release.yml) needs four secrets:
 
 | Secret                               | Content                        |
 | ------------------------------------ | ------------------------------ |

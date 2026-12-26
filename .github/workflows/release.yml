@@ -1,4 +1,4 @@
-# Runs when a tag such as v1.0.0 is pushed. The first platform that is ready creates the release,
+# Runs when a tag such as v1.1.0 is pushed. The first platform that is ready creates the release,
 # and the others add their files as they come. A manual run without a tag builds everything and
 # publishes nothing.
 name: Release

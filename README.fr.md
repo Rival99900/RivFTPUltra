@@ -13,7 +13,7 @@
 <a href="#installer"><img src="https://img.shields.io/badge/syst%C3%A8mes-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20iOS-0b7791?style=flat-square&labelColor=0b2e3a" alt="Windows, macOS, Linux, Android, iOS"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-0b7791?style=flat-square&labelColor=0b2e3a" alt="Licence MIT"></a>
 
-<a href="#fonctions">Fonctions</a>&nbsp; · &nbsp;<a href="#installer">Télécharger</a>&nbsp; · &nbsp;<a href="#bon-à-savoir">Bon à savoir</a>&nbsp; · &nbsp;<a href="#le-construire">Le construire</a>&nbsp; · &nbsp;<a href="#soutenir">Soutenir</a>
+<a href="#les-nouveautés-de-la-11">Nouveautés</a>&nbsp; · &nbsp;<a href="#fonctions">Fonctions</a>&nbsp; · &nbsp;<a href="#sur-votre-ps4-ou-ps5">Consoles</a>&nbsp; · &nbsp;<a href="#installer">Télécharger</a>&nbsp; · &nbsp;<a href="#bon-à-savoir">Bon à savoir</a>&nbsp; · &nbsp;<a href="#le-construire">Le construire</a>&nbsp; · &nbsp;<a href="#soutenir">Soutenir</a>
 
 <a href="README.md">English</a>&nbsp; · &nbsp;Français
 
@@ -23,11 +23,60 @@
 
 </div>
 
+## Les nouveautés de la 1.1
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+<img src="assets/icons/console.svg" width="30" alt="">
+
+**Pensé aussi pour les consoles**
+
+Allez droit à vos sauvegardes, trophées, jeux ou homebrews. Les dossiers comme `CUSA90001` montrent le nom et la jaquette du jeu, et les comptes montrent leur nom.
+
+</td>
+<td width="50%" valign="top">
+
+<img src="assets/icons/hidden.svg" width="30" alt="">
+
+**Tous les fichiers cachés au même endroit**
+
+Un bouton parcourt le serveur et liste tout ce qui est caché. Ce qu’une console omet dans ses listes apparaît avec _nom seul_.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+<img src="assets/icons/info.svg" width="30" alt="">
+
+**Propriétés**
+
+La vraie taille des dossiers, ce qu’ils contiennent, le chemin complet, le propriétaire et le SHA-256 d’un fichier, des deux côtés.
+
+</td>
+<td width="50%" valign="top">
+
+<img src="assets/icons/find.svg" width="30" alt="">
+
+**Chercher des mots dans les fichiers**
+
+La recherche regarde les noms, le texte des fichiers, ou seulement ce qui est caché.
+
+</td>
+</tr>
+</table>
+
+Aussi : le retour et l’avance comme dans un navigateur, les copies et les nouveaux fichiers sur votre ordinateur, des droits appliqués à tout le contenu d’un dossier, des serveurs enregistrés à dupliquer, et des favoris qui n’échouent plus. Le [journal des versions](CHANGELOG.md) donne la liste complète, en anglais.
+
 ## Fonctions
 
 <table>
 <tr>
 <td width="50%" valign="top">
+
+<img src="assets/icons/pages.svg" width="30" alt="">
 
 **Plusieurs pages, comme un navigateur**
 
@@ -35,6 +84,8 @@ Une page par serveur, avec sa couleur. Dupliquez une page, fermez-la, ou retrouv
 
 </td>
 <td width="50%" valign="top">
+
+<img src="assets/icons/servers.svg" width="30" alt="">
 
 **Deux serveurs côte à côte**
 
@@ -45,12 +96,16 @@ Le côté gauche peut montrer un autre serveur à la place de votre ordinateur. 
 <tr>
 <td width="50%" valign="top">
 
+<img src="assets/icons/undo.svg" width="30" alt="">
+
 **Des suppressions qui s’annulent**
 
 Ce que vous supprimez sur un serveur va dans une corbeille cachée, et un clic le ramène. Si le serveur refuse la corbeille, l’application le dit et demande d’abord.
 
 </td>
 <td width="50%" valign="top">
+
+<img src="assets/icons/live.svg" width="30" alt="">
 
 **Dossier en direct**
 
@@ -61,12 +116,16 @@ Choisissez un dossier de votre ordinateur : chaque fichier que vous y enregistre
 <tr>
 <td width="50%" valign="top">
 
+<img src="assets/icons/transfer.svg" width="30" alt="">
+
 **Des transferts qui vont au bout**
 
 Plusieurs fichiers à la fois, pause, reprise après une coupure, limite de vitesse, et une question avant de remplacer quoi que ce soit. Si vous le voulez, chaque fichier est comparé des deux côtés avec SHA-256, sur les serveurs qui savent le faire.
 
 </td>
 <td width="50%" valign="top">
+
+<img src="assets/icons/edit.svg" width="30" alt="">
 
 **Modifier sur le serveur**
 
@@ -77,12 +136,16 @@ Ici, avec des couleurs et les versions précédentes à un clic, ou dans votre p
 <tr>
 <td width="50%" valign="top">
 
+<img src="assets/icons/files.svg" width="30" alt="">
+
 **Des outils pour beaucoup de fichiers**
 
-Une galerie avec les images, le renommage avec aperçu, la recherche avec les fichiers cachés, la comparaison des deux côtés, la place occupée, les favoris.
+Une galerie avec les images, le renommage avec aperçu, la recherche dans les noms et dans le texte, la comparaison des deux côtés, la place occupée, les propriétés, les favoris.
 
 </td>
 <td width="50%" valign="top">
+
+<img src="assets/icons/start.svg" width="30" alt="">
 
 **Simple pour commencer**
 
@@ -92,6 +155,8 @@ Choisissez « Site web », « Serveur SSH », « Console » ou « NAS », collez
 </tr>
 <tr>
 <td colspan="2" valign="top">
+
+<img src="assets/icons/safe.svg" width="30" alt="">
 
 **Sûr par défaut**
 
@@ -107,14 +172,31 @@ Anglais et français, clair et sombre. Pas de compte, pas de pistage.
 
 Le FTP n’a jamais défini ce qu’est un fichier caché. Chaque serveur cache ce qu’il veut, à sa façon, et la plupart des logiciels ne demandent qu’une fois. RivFTPUltra demande de toutes les façons qu’il connaît, compare les réponses, et marque en ambre ce qui avait été omis.
 
-| Le serveur…                                                    | Ce que fait RivFTPUltra                                                                                        |
-| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| cache les noms qui commencent par un point (vsftpd, Pure-FTPd) | demande la liste complète avec `LIST -la`, en plus de la normale                                               |
-| ignore `LIST -la`, ou ses connexions de fichiers sont bloquées | demande par le canal des commandes avec `STAT -la`                                                             |
-| ne liste jamais certains fichiers (`HideFiles` de ProFTPD)     | **Chercher plus loin** demande une soixantaine de noms courants, plus les vôtres, et affiche ceux qui existent |
-| ne liste pas un dossier                                        | l’ouvre quand vous tapez son chemin                                                                            |
+| Le serveur…                                                    | Ce que fait RivFTPUltra                                                                                         |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| cache les noms qui commencent par un point (vsftpd, Pure-FTPd) | demande la liste complète avec `LIST -la`, en plus de la normale                                                |
+| ignore `LIST -la`, ou ses connexions de fichiers sont bloquées | demande par le canal des commandes avec `STAT -la`                                                              |
+| ne liste jamais certains fichiers (`HideFiles` de ProFTPD)     | **Chercher plus loin** demande une cinquantaine de noms courants, plus les vôtres, et affiche ceux qui existent |
+| omet ce qu’il n’arrive pas à décrire (consoles)                | demande les noms seuls avec `NLST`, et les marque _nom seul_                                                    |
+| ne liste pas un dossier                                        | l’ouvre quand vous tapez son chemin                                                                             |
 
 Il travaille avec les droits de votre compte. Ce que le serveur interdit reste fermé, et l’application vous le dit clairement.
+
+### Sur votre PS4 ou PS5
+
+Lancez un serveur FTP sur votre propre console (GoldHEN en a un), choisissez **Console** dans RivFTPUltra, et tapez son adresse.
+
+| Dossiers de la console                          | Les jeux par leur nom                         |
+| ----------------------------------------------- | --------------------------------------------- |
+| ![Dossiers](docs/images/console-places-fr.webp) | ![Jeux](docs/images/console-games-fr.webp)    |
+| **Tous les fichiers cachés**                    | **Propriétés**                                |
+| ![Cachés](docs/images/console-hidden-fr.webp)   | ![Propriétés](docs/images/properties-fr.webp) |
+
+- **Sauvegardes, trophées, jeux, mises à jour, captures, homebrews, clés USB :** chacun est à un clic, pour chaque compte de la console.
+- **Les noms et les jaquettes** sont lus sur la console elle-même, dans ses fichiers `param.sfo`. Rien n’est demandé sur internet.
+- **Ce que la console cache :** ses serveurs omettent souvent, sans le dire, les éléments qu’ils n’arrivent pas à décrire. RivFTPUltra demande les noms autrement et les montre.
+- **Les dossiers du système** demandent un oui clair avant d’être changés ou supprimés, car la console risque de ne plus démarrer sans eux.
+- **La corbeille reste sur le même disque :** une suppression s’annule sur `/data` comme sur une clé USB.
 
 ### En images
 
@@ -126,7 +208,7 @@ Il travaille avec les droits de votre compte. Ce que le serveur interdit reste f
 
 ## Installer
 
-Prenez le fichier de votre système dans la [dernière version](https://github.com/Rival99900/RivFTPUltra/releases/latest). Pendant la fabrication d’une version, ses fichiers arrivent l’un après l’autre. Chaque nom commence par la version, comme `RivFTPUltra-1.0.0-Windows-Setup.exe`.
+Prenez le fichier de votre système dans la [dernière version](https://github.com/Rival99900/RivFTPUltra/releases/latest). Pendant la fabrication d’une version, ses fichiers arrivent l’un après l’autre. Chaque nom commence par la version, comme `RivFTPUltra-1.1.0-Windows-Setup.exe`.
 
 | Système                      | Fichier                              | Mises à jour                |
 | ---------------------------- | ------------------------------------ | --------------------------- |
@@ -161,8 +243,9 @@ https://github.com/Rival99900/RivFTPUltra/releases/latest/download/altstore-sour
 ## Bon à savoir
 
 - Le FTPS demande TLS 1.2 ou plus récent. Les très vieux serveurs en TLS 1.0 sont refusés.
-- La corbeille d’un serveur est le dossier `.rivftp-trash`, à la racine de votre compte. Elle prend de la place tant que vous ne la videz pas.
+- La corbeille d’un serveur est le dossier `.rivftp-trash`, à la racine de votre compte, ou sur chaque disque d’une console. Elle prend de la place tant que vous ne la videz pas.
 - Entre deux serveurs, les fichiers passent par votre ordinateur : c’est sa connexion qui fixe la vitesse.
+- Un élément marqué _nom seul_ est un élément que le serveur refuse de décrire. RivFTPUltra montre qu’il existe, mais ne peut pas vous donner des droits que le serveur n’a pas.
 - Quand vous arrêtez un envoi, la partie déjà envoyée reste sur le serveur.
 - Les téléphones n’ont pas de trousseau utilisable par l’application : les mots de passe restent dans son dossier privé, que les autres applications ne peuvent pas ouvrir.
 - Sur téléphone, gardez l’application ouverte pendant un transfert. L’écran reste allumé tout seul.
@@ -180,6 +263,8 @@ https://github.com/Rival99900/RivFTPUltra/releases/latest/download/altstore-sour
 | <kbd>Ctrl</kbd> <kbd>Entrée</kbd>                                                        | Envoyer ou récupérer la sélection                   |
 | <kbd>Ctrl</kbd> <kbd>C</kbd>, <kbd>X</kbd>, <kbd>V</kbd>                                 | Copier, couper, coller, même entre deux pages       |
 | <kbd>Entrée</kbd>, <kbd>Retour arrière</kbd>, <kbd>Ctrl</kbd> <kbd>L</kbd>               | Ouvrir, remonter, aller à un dossier                |
+| <kbd>Alt</kbd> <kbd>←</kbd>, <kbd>→</kbd>, <kbd>↑</kbd>                                  | Dossier précédent, suivant, parent                  |
+| <kbd>Espace</kbd>, <kbd>Alt</kbd> <kbd>Entrée</kbd>                                      | Regarder un fichier, propriétés                     |
 | <kbd>F2</kbd>, <kbd>Suppr</kbd>, <kbd>Maj</kbd> <kbd>Suppr</kbd>                         | Renommer, supprimer, supprimer définitivement       |
 | <kbd>Ctrl</kbd> <kbd>H</kbd>, <kbd>F5</kbd>                                              | Afficher ou masquer les fichiers cachés, actualiser |
 
@@ -212,19 +297,19 @@ Mettez vos propres essais dans `local/` : Git l’ignore.
 ```sh
 npm test                         # quelques secondes, rien à installer
 sudo tests/servers/install.sh    # une fois, sur Debian ou Ubuntu
-npm run lab                      # démarre six vrais serveurs sur cet ordinateur
+npm run lab                      # démarre sept serveurs sur cet ordinateur
 npm run test:servers             # le moteur contre eux
 npm run test:ui                  # l’interface, dans un navigateur, sur les mêmes serveurs
 ```
 
-Le laboratoire lance vsftpd (avec et sans chiffrement), ProFTPD, Pure-FTPd, OpenSSH et un petit serveur qui se comporte comme ceux des consoles homebrew. Chacun cache les fichiers à sa façon. Les tests tournent en parallèle : une fois compilés, ils se terminent tous en moins d’une minute.
+Le laboratoire lance vsftpd (avec et sans chiffrement), ProFTPD, Pure-FTPd, OpenSSH et deux petits serveurs qui se comportent comme ceux des consoles homebrew. Chacun cache les fichiers à sa façon. Les tests tournent en parallèle : une fois compilés, ils se terminent tous en moins d’une minute.
 
 ### Versions
 
 <details>
 <summary>Comment une version est publiée</summary>
 
-Poussez un tag comme `v1.0.0`. Le premier système prêt crée la version, et les autres y ajoutent leurs fichiers dès qu’ils ont fini. Quand GitHub n’a pas de Mac à prêter, les tâches qui attendent sont redemandées, jusqu’à 50 fois. Le [workflow Release](.github/workflows/release.yml) demande quatre secrets :
+Poussez un tag comme `v1.1.0`. Le premier système prêt crée la version, et les autres y ajoutent leurs fichiers dès qu’ils ont fini. Quand GitHub n’a pas de Mac à prêter, les tâches qui attendent sont redemandées, jusqu’à 50 fois. Le [workflow Release](.github/workflows/release.yml) demande quatre secrets :
 
 | Secret                               | Contenu                           |
 | ------------------------------------ | --------------------------------- |
