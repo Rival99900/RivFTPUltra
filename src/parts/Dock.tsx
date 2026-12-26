@@ -4,6 +4,7 @@ import type { Key } from '../i18n/en';
 import { clearJobs, controlJobs } from '../lib/actions';
 import { formatDuration, formatSize } from '../lib/format';
 import { set, useStore } from '../lib/store';
+import { overall } from '../lib/taskbar';
 import type { Job, JobState } from '../lib/types';
 import { Icon } from './Icon';
 
@@ -21,6 +22,7 @@ const SHOWN = 300;
 
 export function Dock() {
   const t = useText();
+  const lang = useStore((state) => state.settings.lang);
   const dock = useStore((state) => state.dock);
   const jobs = useStore((state) => state.jobs);
   const preparing = useStore((state) => state.preparing);
@@ -35,6 +37,7 @@ export function Dock() {
   const over = ids('done', 'skipped', 'cancelled');
   // Nothing to show yet: the room goes to the files.
   const still = dock === 'transfers' && list.length === 0;
+  const now = overall(jobs);
   const tab = (name: 'transfers' | 'activity', count?: number) => (
     <button aria-expanded={dock === name} onClick={() => set({ dock: dock === name ? null : name })}>
       {t(name)}
@@ -47,7 +50,19 @@ export function Dock() {
       <header>
         {tab('transfers', active.length)}
         {tab('activity')}
-        <span className="space" />
+        {now ? (
+          <span className="overall">
+            <progress max={1} value={now.share} aria-label={t('transfers')} />
+            <span className="cut">
+              {t('overall', { count: now.left })}
+              {now.speed > 0 && `, ${formatSize(now.speed, lang)}/s`}
+              {Number.isFinite(now.seconds) &&
+                `, ${t('timeLeft', { time: formatDuration(now.seconds, lang) })}`}
+            </span>
+          </span>
+        ) : (
+          <span className="space" />
+        )}
         {dock === 'transfers' && (
           <>
             {active.length > 0 && (
@@ -104,9 +119,9 @@ function JobRow({ job }: { job: Job }) {
   );
   return (
     <div className={`job ${job.state}`}>
-      <Icon name={job.way === 'upload' ? 'right' : 'left'} />
+      <Icon name={job.way === 'download' ? 'left' : 'right'} />
       <span className="job-name">
-        <span className="cut" title={job.way === 'upload' ? job.remote : job.local}>
+        <span className="cut" title={job.way === 'download' ? job.local : job.remote}>
           {job.name}
         </span>
         {problem && (
@@ -124,7 +139,8 @@ function JobRow({ job }: { job: Job }) {
       <span className="job-state">
         {job.state === 'running' && Number.isFinite(left)
           ? t('timeLeft', { time: formatDuration(left, lang) })
-          : t(`state_${job.state}`)}
+          : t(job.verified ? 'identical' : `state_${job.state}`)}
+        {job.verified && <Icon name="shield" size={16} />}
       </span>
       <span className="job-buttons">
         {(job.state === 'running' || job.state === 'waiting') && button('pause', 'pause', 'pause')}

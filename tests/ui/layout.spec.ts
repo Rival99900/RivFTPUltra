@@ -1,0 +1,94 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from './person';
+
+/** The parts whose content is wider than the room they have, with no way to scroll to it. */
+const tooWide = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('body *')]
+      .filter((box) => {
+        const { overflowX, textOverflow, display } = getComputedStyle(box);
+        if (display === 'none' || display === 'inline' || box.closest('svg, .cm-editor, .stream'))
+          return false;
+        if (['auto', 'scroll'].includes(overflowX) || textOverflow === 'ellipsis') return false;
+        return box.clientWidth > 0 && box.scrollWidth > box.clientWidth + 1;
+      })
+      .map((box) => `${box.tagName}.${box.className} ${box.scrollWidth} > ${box.clientWidth}`),
+  );
+
+/** Every dialog that can be opened from a page. */
+const dialogs = ['Search', 'Compare', 'usage', 'server'];
+
+for (const [size, width, height] of [
+  ['the smallest window', 900, 560],
+  ['a phone', 360, 700],
+] as const)
+  for (const lang of ['en', 'fr'])
+    test(`nothing overflows in ${size} (${lang})`, async ({ page, person }) => {
+      await page.setViewportSize({ width, height });
+      const settings = { lang, theme: 'dark', updates: false };
+      const profile = {
+        name: 'A server with a rather long name, on purpose',
+        template: 'website',
+        host: 'ftp.a-long-address.example.org',
+        user: 'someone@example.org',
+        savePassword: false,
+      };
+      await person.engine('settings.save', { settings });
+      await person.engine('profile.save', { profile });
+      await page.reload();
+      await expect(page.locator('html')).toHaveAttribute('lang', lang);
+      expect(await tooWide(page)).toEqual([]);
+
+      for (let index = 0; index < 5; index += 1) {
+        await page.locator('.template').nth(index).click();
+        await page.locator('.connect summary').click();
+        expect(await tooWide(page)).toEqual([]);
+        await page.locator('.connect header .round').click();
+      }
+
+      await person.with({ port: 2101, name: profile.name }, { port: 2104, name: 'Other' });
+      expect(await tooWide(page)).toEqual([]);
+      for (const [index, name] of dialogs.entries()) {
+        const button = page.locator('.toolbar button:not([aria-pressed])').nth(index);
+        await button.click();
+        await expect(person.dialog(), name).toBeVisible();
+        expect(await tooWide(page), name).toEqual([]);
+        await page.keyboard.press('Escape');
+        await expect(person.dialog()).toHaveCount(0);
+      }
+      await page.locator('.top > .round').last().click();
+      await expect(person.dialog()).toBeVisible();
+      expect(await tooWide(page)).toEqual([]);
+      await person
+        .dialog()
+        .getByRole('button', { name: /shortcuts|Raccourcis/ })
+        .click();
+      expect(await tooWide(page)).toEqual([]);
+    });
+
+test('a phone shows one side at a time, and works with a finger', async ({ browser, person }) => {
+  await person.engine('session.open', {
+    session: 'phone',
+    profile: { name: 'Site', host: '127.0.0.1', port: 2101, protocol: 'ftp', user: 'rivlab' },
+    password: 'rivlab-pass',
+  });
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 780 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  const page = await context.newPage();
+  await page.goto(person.computer.url);
+  const row = (name: string) =>
+    page.locator('.row:visible').filter({ has: page.getByText(name, { exact: true }) });
+  await expect(page.locator('.bank-local')).toBeHidden();
+  await row('logs').tap();
+  await row('access.log').tap();
+  await expect(row('access.log')).toHaveAttribute('aria-selected', 'true');
+  await page.locator('.river').getByRole('button', { name: 'Get' }).tap();
+  await expect(page.locator('.job.done')).toHaveCount(1);
+  await page.getByRole('tab', { name: 'This computer' }).tap();
+  await expect(page.locator('.bank-remote')).toBeHidden();
+  await expect(row('access.log')).toBeVisible();
+  await context.close();
+});

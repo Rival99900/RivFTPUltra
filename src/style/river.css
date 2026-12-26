@@ -1,0 +1,75 @@
+.river {
+  display: grid;
+  align-content: center;
+  color: var(--deep-ink);
+}
+
+.river-actions {
+  display: grid;
+  gap: 4px;
+  padding: 0 6px;
+
+  button {
+    display: grid;
+    justify-items: center;
+    gap: 2px;
+    padding: 9px 2px 8px;
+    border-radius: 12px;
+    background: var(--deep-2);
+    font-weight: 650;
+    transition: background 0.15s;
+
+    &:hover:not(:disabled) {
+      background: var(--water);
+      color: var(--water-ink);
+    }
+
+    &:disabled {
+      background: none;
+      color: var(--deep-ink-2);
+    }
+  }
+}
+
+.stream {
+  display: grid;
+  justify-items: center;
+  height: 50px;
+  margin: 0 -6px 8px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--deep-ink-2);
+
+  svg {
+    width: 96px;
+    height: 26px;
+    overflow: hidden;
+    fill: none;
+    stroke: var(--deep-2);
+    stroke-width: 2.5;
+    stroke-linecap: round;
+  }
+
+  &.flowing svg {
+    stroke: var(--stream);
+  }
+
+  &.flowing path {
+    animation: flow 0.9s linear infinite;
+  }
+
+  &.flowing path + path {
+    animation-duration: 1.3s;
+    opacity: 0.6;
+  }
+
+  &.download path {
+    animation-direction: reverse;
+  }
+}
+
+@keyframes flow {
+  to {
+    transform: translateX(32px);
+  }
+}

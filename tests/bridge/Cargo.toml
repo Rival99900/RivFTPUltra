@@ -10,7 +10,7 @@ publish = false
 [dependencies]
 axum = "0.8"
 futures = "0.3"
-rivftp-core = { path = "../core" }
+rivftp-core = { path = "../../core" }
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

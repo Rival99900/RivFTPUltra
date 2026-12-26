@@ -1,21 +1,24 @@
 import { explain, translate } from '../i18n';
 import type { Key } from '../i18n/en';
 import { asEngineError, call, listenToEngine } from './engine';
-import { formatSize, isFolder, joinPath, parentPath } from './format';
+import { baseName, formatSize, freeName, isFolder, joinPath, parentPath, webLink } from './format';
 import {
+  bankOf,
   closeDialog,
   findTab,
   get,
   newPane,
   openDialog,
   patchPane,
+  patchTab,
   set,
+  useStore,
   type PaneState,
   type Settings,
   type Target,
   type Toast,
 } from './store';
-import type { EngineError, Entry, Job, LogLine, Place, Profile, Session, Side } from './types';
+import type { EngineError, Entry, Job, LogLine, Place, Profile, Session, Side, Space } from './types';
 
 export const say = (key: Key, values?: Record<string, string | number>) =>
   translate(get().settings.lang, key, values);
@@ -24,10 +27,16 @@ export const say = (key: Key, values?: Record<string, string | number>) =>
 
 let nextToast = 1;
 
-export function toast(tone: Toast['tone'], title: string, help?: string, raw?: string): void {
+export function toast(
+  tone: Toast['tone'],
+  title: string,
+  help?: string,
+  raw?: string,
+  action?: Toast['action'],
+): void {
   const id = nextToast++;
-  set((state) => ({ toasts: [...state.toasts.slice(-3), { id, tone, title, help, raw }] }));
-  setTimeout(() => dismiss(id), tone === 'good' ? 4000 : 12_000);
+  set((state) => ({ toasts: [...state.toasts.slice(-3), { id, tone, title, help, raw, action }] }));
+  setTimeout(() => dismiss(id), tone === 'good' && !action ? 4000 : 12_000);
 }
 
 export const dismiss = (id: number) =>
@@ -40,7 +49,7 @@ export function complain(problem: unknown): void {
   toast('bad', title, help, error.message);
 }
 
-async function attempt(work: () => Promise<void>): Promise<void> {
+export async function attempt(work: () => Promise<void>): Promise<void> {
   try {
     await work();
   } catch (error) {
@@ -58,6 +67,8 @@ interface Start {
   version: string;
   filezilla: string | null;
   sshKeys: string[];
+  sshConfig: string | null;
+  mobile: boolean;
   transfers: Job[];
   sessions: Session[];
 }
@@ -66,6 +77,8 @@ export async function start(): Promise<void> {
   await listenToEngine((name, data) => {
     if (name === 'log') remember(data as LogLine);
     if (name === 'transfers') receiveJobs(data as Job[]);
+    if (name === 'trouble') complain(data);
+    if (name === 'sentBack') sentBack(data as SentBack);
     if (name === 'task') taskListeners.get((data as { task: string }).task)?.(data as Progress);
   });
   const info = await call<Start>('app.start');
@@ -78,10 +91,38 @@ export async function start(): Promise<void> {
     version: info.version,
     filezilla: info.filezilla,
     sshKeys: info.sshKeys,
+    sshConfig: info.sshConfig,
+    mobile: info.mobile,
     jobs: Object.fromEntries(info.transfers.map((job) => [job.id, job])),
   }));
   // The window was reloaded while servers were connected.
-  info.sessions.forEach(addTab);
+  info.sessions.forEach((session) => addTab(session));
+  if (info.sessions.length === 0) void reopenPages();
+  useStore.subscribe(rememberPages);
+}
+
+/** Opens the pages of the last time. A server that does not answer is only reported. */
+async function reopenPages(): Promise<void> {
+  const { settings, profiles } = get();
+  if (!settings.reopen) return;
+  for (const page of settings.pages) {
+    const profile = profiles.find((item) => item.id === page.profile);
+    if (profile) await connect(profile, { at: page, quiet: true });
+  }
+}
+
+let remembered = '';
+
+function rememberPages(): void {
+  const { settings, tabs } = get();
+  if (!settings.reopen) return;
+  const pages = tabs
+    .filter((tab) => tab.session.profile.id)
+    .map((tab) => ({ profile: tab.session.profile.id, local: tab.local.path, remote: tab.remote.path }));
+  const now = JSON.stringify(pages);
+  if (now === remembered) return;
+  remembered = now;
+  saveSettings({ pages });
 }
 
 export function saveSettings(patch: Partial<Settings>): void {
@@ -130,24 +171,36 @@ export function removeProfile(profile: Profile): void {
   });
 }
 
-export const importFilezilla = () =>
+export const importServers = (from: 'filezilla' | 'sshConfig') =>
   attempt(async () => {
     const { added, withoutPassword, profiles } = await call<{
       added: number;
       withoutPassword: number;
       profiles: Profile[];
-    }>('profile.importFilezilla', { path: get().filezilla });
-    set({ profiles, filezilla: null });
+    }>(from === 'filezilla' ? 'profile.importFilezilla' : 'profile.importSsh', { path: get()[from] });
+    set({ profiles, [from]: null });
     const title = added === 0 ? say('importedNone') : say('imported', { count: added });
     toast('good', title, withoutPassword ? say('importedLocked', { count: withoutPassword }) : undefined);
   });
 
 export const label = (profile: Profile) => profile.name || profile.host;
 
+interface ConnectOptions {
+  password?: string;
+  allowPlain?: boolean;
+  /** Shows the server in front of this page, in the place of this computer. */
+  across?: string;
+  /** The folders to open first. */
+  at?: { local: string; remote: string };
+  /** Reports the problem instead of asking a question. */
+  quiet?: boolean;
+}
+
 /** Connects, and asks the questions that come up on the way. True once connected. */
-export async function connect(profile: Profile, password?: string, allowPlain = false): Promise<boolean> {
+export async function connect(profile: Profile, options: ConnectOptions = {}): Promise<boolean> {
   const session = crypto.randomUUID();
-  const again = (next?: string, plain = allowPlain) => void connect(profile, next ?? password, plain);
+  const { password, allowPlain = false } = options;
+  const again = (change: ConnectOptions = {}) => void connect(profile, { ...options, ...change });
   try {
     const opened = await call<Session>('session.open', {
       session,
@@ -155,7 +208,7 @@ export async function connect(profile: Profile, password?: string, allowPlain = 
       password: password ?? null,
       allowPlain,
     });
-    addTab(opened);
+    addTab(opened, options);
     set((state) => ({
       profiles: state.profiles.map((item) =>
         item.id === profile.id ? { ...item, lastUsed: Date.now() / 1000 } : item,
@@ -165,7 +218,9 @@ export async function connect(profile: Profile, password?: string, allowPlain = 
   } catch (problem) {
     const error = asEngineError(problem);
     const identity = ['cert_unknown', 'cert_changed', 'host_unknown', 'host_changed'];
-    if (identity.includes(error.code)) {
+    if (options.quiet) {
+      complain({ ...error, message: `${label(profile)}: ${error.message}` });
+    } else if (identity.includes(error.code)) {
       openDialog({ kind: 'identity', error, profile, done: () => again() });
     } else if (error.code === 'plain_only') {
       openDialog({
@@ -173,7 +228,7 @@ export async function connect(profile: Profile, password?: string, allowPlain = 
         title: say('plainTitle'),
         help: say('plainHelp', { host: profile.host }),
         confirm: say('plainContinue'),
-        done: () => again(undefined, true),
+        done: () => again({ allowPlain: true }),
       });
     } else if (['need_password', 'login', 'key_locked'].includes(error.code)) {
       openDialog({
@@ -184,7 +239,7 @@ export async function connect(profile: Profile, password?: string, allowPlain = 
         value: '',
         secret: true,
         confirm: say('connect'),
-        done: (next) => again(next),
+        done: (next) => again({ password: next }),
       });
     } else {
       complain(error);
@@ -193,31 +248,83 @@ export async function connect(profile: Profile, password?: string, allowPlain = 
   }
 }
 
-function addTab(session: Session): void {
+function addTab(session: Session, { across, at }: ConnectOptions = {}): void {
   const { settings, home, profiles } = get();
   const profile = profiles.find((item) => item.id === session.profile.id) ?? session.profile;
+  const first = at?.remote || profile.remoteDir;
   const tab = {
     id: session.id,
-    session,
-    local: newPane(profile.localDir || home, settings.hiddenLocal),
-    remote: newPane(profile.remoteDir || session.home, settings.hiddenRemote),
+    session: { ...session, profile },
+    local: newPane(at?.local || profile.localDir || home, settings.hiddenLocal),
+    remote: newPane(first || session.home, settings.hiddenRemote),
+    across: null,
+    live: null,
   };
   set((state) => ({ tabs: [...state.tabs, tab], active: session.id, side: 'remote' }));
+  if (across && findTab(across)) {
+    patchTab(across, { across: session.id });
+    set({ active: across, side: 'local' });
+  }
   void load(session.id, 'local');
   void load(session.id, 'remote').then(() => {
     // A first folder that no longer exists must not lock the door.
-    if (findTab(session.id)?.remote.error && profile.remoteDir) void go(session.id, 'remote', session.home);
+    if (findTab(session.id)?.remote.error && first) void go(session.id, 'remote', session.home);
   });
 }
 
 export function closeTab(id: string): void {
   set((state) => {
-    const tabs = state.tabs.filter((tab) => tab.id !== id);
-    const next = tabs.at(-1)?.id ?? 'home';
-    return { tabs, active: state.active === id ? next : state.active };
+    const index = state.tabs.findIndex((tab) => tab.id === id);
+    const tabs = state.tabs
+      .filter((tab) => tab.id !== id)
+      .map((tab) => (tab.across === id ? { ...tab, across: null } : tab));
+    // Like in a browser, the next page takes its place.
+    const next = (tabs[index] ?? tabs[index - 1])?.id ?? 'home';
+    const clipboard = state.clipboard?.targets[0].tab === id ? null : state.clipboard;
+    return { tabs, clipboard, active: state.active === id ? next : state.active };
   });
   void attempt(async () => void (await call('session.close', { session: id })));
 }
+
+/** The same server and the same folders in another page, with a connection of its own. */
+export const duplicateTab = (id: string) =>
+  attempt(async () => {
+    const tab = findTab(id);
+    if (!tab) return;
+    const session = await call<Session>('session.twin', { session: id, as: crypto.randomUUID() });
+    addTab(session, { at: { local: tab.local.path, remote: tab.remote.path } });
+  });
+
+/** Goes to the page before or after, the list of servers included. */
+export function stepTab(step: number): void {
+  const { tabs, active } = get();
+  const ids = ['home', ...tabs.map((tab) => tab.id)];
+  set({ active: ids[(ids.indexOf(active) + step + ids.length) % ids.length] });
+}
+
+/** Sends a folder of this computer each time something changes in it. */
+export const toggleLive = (id: string) =>
+  attempt(async () => {
+    const tab = findTab(id);
+    if (!tab) return;
+    if (tab.live) {
+      await call('watch.stop', { id: tab.live.id });
+      patchTab(id, { live: null });
+      return;
+    }
+    const [local, remote] = [tab.local.path, tab.remote.path];
+    openDialog({
+      kind: 'confirm',
+      title: say('liveTitle'),
+      help: say('liveHelp', { local, remote }),
+      confirm: say('liveStart'),
+      done: () =>
+        void attempt(async () => {
+          const watch = await call<string>('watch.start', { session: id, local, remote });
+          patchTab(id, { live: { id: watch, local, remote } });
+        }),
+    });
+  });
 
 // ------------------------------------------------------------------ folders
 
@@ -242,10 +349,22 @@ export async function load(tab: string, side: Side, path = findTab(tab)?.[side].
       error: null,
       selected: new Set([...before.selected].filter((name) => known.has(name))),
     });
+    void measure(tab, side, path);
   } catch (problem) {
     if (findTab(tab)?.[side].path === path)
       patchPane(tab, side, { loading: false, error: asEngineError(problem), entries: [], extra: [] });
   }
+}
+
+/** Servers that cannot tell their free space are only asked once. */
+const silent = new Set<string>();
+
+async function measure(tab: string, side: Side, path: string): Promise<void> {
+  if (side === 'remote' && silent.has(tab)) return;
+  const args = side === 'local' ? { path } : { session: tab, path };
+  const space = await call<Space | null>(`${side}.space`, args).catch(() => null);
+  if (!space && side === 'remote') silent.add(tab);
+  if (findTab(tab)?.[side].path === path) patchPane(tab, side, { space });
 }
 
 export async function go(tab: string, side: Side, path: string): Promise<void> {
@@ -271,10 +390,14 @@ export function goUp(tab: string, side: Side): void {
   if (parent) void go(tab, side, parent);
 }
 
-export const refresh = (tab: string) => {
-  void load(tab, 'local');
-  void load(tab, 'remote');
-};
+export function refresh(id: string): void {
+  const page = findTab(id);
+  if (!page) return;
+  for (const bank of ['local', 'remote'] as const) {
+    const { tab, side } = bankOf(page, bank);
+    void load(tab.id, side);
+  }
+}
 
 /** Every item of the pane, whatever is filtered out on screen. */
 export const allEntries = (pane: PaneState) => [...pane.entries, ...pane.extra];
@@ -365,16 +488,20 @@ export const move = (items: Target[], side: Side, folder: string, name?: string)
     }
   });
 
-export function remove(items: Target[]): void {
+export function remove(items: Target[], forGood = false): void {
   if (items.length === 0) return;
   const { side, tab, entry } = items[0];
   const many = items.length > 1;
   const values = { name: entry.name, count: items.length };
+  const { settings, mobile } = get();
   if (side === 'local') {
+    const title = mobile
+      ? say(many ? 'deleteMany' : 'deleteOne', values)
+      : say(many ? 'deleteLocalMany' : 'deleteLocal', values);
     openDialog({
       kind: 'confirm',
-      title: say(many ? 'deleteLocalMany' : 'deleteLocal', values),
-      help: say('deleteLocalHelp'),
+      title,
+      help: say(mobile ? 'deleteForGoodHelp' : 'deleteLocalHelp'),
       confirm: say('delete'),
       danger: true,
       done: () =>
@@ -385,32 +512,237 @@ export function remove(items: Target[]): void {
     });
     return;
   }
+  if (settings.trash && !forGood && !inTrash(items[0])) return void putInTrash(items);
+  confirmErase(items, say('deleteRemoteHelp'));
+}
+
+const inTrash = (item: Target) => item.path.includes('/.rivftp-trash');
+
+function confirmErase(items: Target[], help: string): void {
+  const many = items.length > 1;
   openDialog({
     kind: 'confirm',
-    title: say(many ? 'deleteRemoteMany' : 'deleteRemote', values),
-    help: say('deleteRemoteHelp'),
+    title: say(many ? 'deleteRemoteMany' : 'deleteRemote', {
+      name: items[0].entry.name,
+      count: items.length,
+    }),
+    help,
     confirm: say('delete'),
     danger: true,
-    done: () =>
+    done: () => void erase(items),
+  });
+}
+
+/** Deleting on a server only moves things aside, so it needs no question: it can be undone. */
+async function putInTrash(items: Target[]): Promise<void> {
+  const { tab } = items[0];
+  try {
+    const moved = await call<unknown[]>('trash.put', { session: tab, paths: items.map((item) => item.path) });
+    const undo = () =>
       void attempt(async () => {
-        const path = findTab(tab)?.remote.path ?? '/';
-        const list = items.map((item) => ({ path: item.path, kind: item.entry.kind }));
         try {
-          const { failed } = await runTask<{ failed: { error: EngineError }[] }>('task.delete', {
-            session: tab,
-            path,
-            targets: list,
-          });
-          if (failed.length === 0) toast('good', say('deleted'));
-          else {
-            const { help } = explain(get().settings.lang, failed[0].error.code);
-            toast('bad', say('deletedPartly', { count: failed.length }), help, failed[0].error.message);
-          }
+          await call('trash.restore', { session: tab, items: moved });
+          toast('good', say('restored'));
         } finally {
           await load(tab, 'remote');
         }
-      }),
+      });
+    const { name } = items[0].entry;
+    toast(
+      'good',
+      items.length === 1 ? say('binnedOne', { name }) : say('binned', { count: items.length }),
+      undefined,
+      undefined,
+      { label: say('undo'), run: undo },
+    );
+  } catch (problem) {
+    if (asEngineError(problem).code !== 'no_trash') return complain(problem);
+    // Some accounts and most consoles cannot have a bin.
+    confirmErase(items, say('noTrashHelp'));
+  } finally {
+    await load(tab, 'remote');
+  }
+}
+
+const erase = (items: Target[]) =>
+  attempt(async () => {
+    const { tab } = items[0];
+    const path = findTab(tab)?.remote.path ?? '/';
+    const list = items.map((item) => ({ path: item.path, kind: item.entry.kind }));
+    try {
+      const { failed } = await runTask<{ failed: { error: EngineError }[] }>('task.delete', {
+        session: tab,
+        path,
+        targets: list,
+      });
+      if (failed.length === 0) toast('good', say('deleted'));
+      else {
+        const { help } = explain(get().settings.lang, failed[0].error.code);
+        toast('bad', say('deletedPartly', { count: failed.length }), help, failed[0].error.message);
+      }
+    } finally {
+      await load(tab, 'remote');
+    }
   });
+
+export const openTrash = (tab: string) =>
+  attempt(async () => {
+    const path = await call<string>('trash.folder', { session: tab });
+    try {
+      await call('remote.list', { session: tab, path });
+    } catch (problem) {
+      if (asEngineError(problem).code === 'connection_lost') throw problem;
+      return toast('good', say('trashEmpty'));
+    }
+    patchPane(tab, 'remote', { sort: 'name', ascending: false });
+    await go(tab, 'remote', path);
+  });
+
+/** A second copy next to the first, made by the server itself. */
+export const duplicate = (items: Target[]) =>
+  attempt(async () => {
+    const { tab, side } = items[0];
+    const pane = findTab(tab)?.[side];
+    if (!pane) return;
+    const taken = new Set(allEntries(pane).map((entry) => entry.name));
+    const made: string[] = [];
+    try {
+      for (const item of items) {
+        const name = freeName(item.entry.name, taken);
+        taken.add(name);
+        await call('remote.copy', { session: tab, from: item.path, to: joinPath(side, pane.path, name) });
+        made.push(name);
+      }
+    } finally {
+      await load(tab, side);
+      if (made.length > 0) patchPane(tab, side, { selected: new Set(made), focus: made[0] });
+    }
+  });
+
+/** Renames many items. Names that only change places go through a third one. */
+export const renameAll = (changes: { target: Target; name: string }[]) =>
+  attempt(async () => {
+    const { tab, side, path } = changes[0].target;
+    const folder = parentPath(side, path) ?? '/';
+    const rename = (from: string, to: string) =>
+      call(`${side}.rename`, {
+        session: tab,
+        from: joinPath(side, folder, from),
+        to: joinPath(side, folder, to),
+      });
+    const old = new Set(changes.map(({ target }) => target.entry.name));
+    const later: [string, string][] = [];
+    try {
+      for (const { target, name } of changes) {
+        const from = target.entry.name;
+        // Changing only capital letters is a clash too, on many systems.
+        const clash = [...old].some((other) => other.toLowerCase() === name.toLowerCase());
+        const step = clash ? `.rivftp-${later.length}-${name}` : name;
+        await rename(from, step);
+        old.delete(from);
+        if (clash) later.push([step, name]);
+      }
+      for (const [step, name] of later) await rename(step, name);
+      toast('good', say('renamedMany', { count: changes.length }));
+      patchPane(tab, side, { selected: new Set(changes.map(({ name }) => name)) });
+    } finally {
+      await load(tab, side);
+    }
+  });
+
+// ------------------------------------------------------------------ favorites, links, programs
+
+export const favoritesOf = (tab: string, side: Side) =>
+  side === 'local' ? get().settings.favorites : (findTab(tab)?.session.profile.bookmarks ?? []);
+
+export function toggleFavorite(tab: string, side: Side, path: string): void {
+  const before = favoritesOf(tab, side);
+  const next = before.includes(path) ? before.filter((item) => item !== path) : [...before, path];
+  if (side === 'local') return saveSettings({ favorites: next });
+  const page = findTab(tab);
+  if (!page) return;
+  const profile = { ...page.session.profile, bookmarks: next };
+  // Every page of this server shows the same favorites.
+  set((state) => ({
+    tabs: state.tabs.map((item) =>
+      item.id === tab || (profile.id && item.session.profile.id === profile.id)
+        ? { ...item, session: { ...item.session, profile } }
+        : item,
+    ),
+  }));
+  const saved = get().profiles.find((item) => item.id === profile.id);
+  if (saved) void attempt(async () => void (await saveProfile({ ...saved, bookmarks: next })));
+}
+
+/** The address of a file of a website, when the form gave the address of the site. */
+export function linkOf(target: Target): string | null {
+  const tab = findTab(target.tab);
+  if (!tab || target.side === 'local') return null;
+  const { webAddress, remoteDir } = tab.session.profile;
+  return webAddress ? webLink(webAddress, remoteDir || tab.session.home, target.path) : null;
+}
+
+export const editOutside = (target: Target) =>
+  attempt(async () => {
+    await call('file.editOutside', { session: target.tab, path: target.path });
+    toast('good', say('editingOutside', { name: target.entry.name }), say('editingOutsideHelp'));
+  });
+
+interface SentBack {
+  session: string;
+  path: string;
+  error: EngineError | null;
+}
+
+function sentBack({ session, path, error }: SentBack): void {
+  if (error) {
+    const { title, help } = explain(get().settings.lang, error.code);
+    return toast('bad', `${baseName(path)}: ${title}`, help, error.message);
+  }
+  toast('good', say('sentBack', { name: baseName(path) }));
+  refreshSoon(session, 'remote');
+}
+
+// ------------------------------------------------------------------ copy and paste
+
+export function take(items: Target[], cut: boolean): void {
+  if (items.length === 0) return;
+  set({ clipboard: { targets: items, cut } });
+  toast('good', say(cut ? 'cutDone' : 'copyDone', { count: items.length }), say('pasteHelp'));
+}
+
+export function paste(tab: string, side: Side): void {
+  const { clipboard } = get();
+  const pane = findTab(tab)?.[side];
+  if (!clipboard || !pane) return;
+  const { targets: items, cut } = clipboard;
+  const [first] = items;
+  const inPlace = first.side === side && (side === 'local' || first.tab === tab);
+  if (inPlace && parentPath(side, first.path) === pane.path) {
+    if (!cut && side === 'remote') void duplicate(items);
+    return;
+  }
+  if (inPlace && cut) {
+    set({ clipboard: null });
+    void move(items, side, pane.path).then(() => refreshSoon(tab, side));
+  } else if (first.side === 'local' && side === 'local') {
+    toast('bad', say('err_unsupported'), say('noLocalCopy'));
+  } else flow(items, { tab, side }, pane.path);
+}
+
+/** Starts the transfers that bring these items into a folder of either side. */
+export function flow(items: Target[], to: { tab: string; side: Side }, into: string): void {
+  if (items.length === 0) return;
+  const [first] = items;
+  const list = items.map(({ path, entry }) => ({
+    path,
+    kind: entry.kind,
+    size: entry.size,
+    mtime: entry.mtime,
+  }));
+  if (to.side === 'local') void transfer(first.tab, 'download', list, into);
+  else if (first.side === 'local') void transfer(to.tab, 'upload', list, into);
+  else void transfer(to.tab, 'relay', list, into, 'ask', first.tab);
 }
 
 export async function copyPath(path: string): Promise<void> {
@@ -459,12 +791,26 @@ export interface Item {
   into?: string;
 }
 
-export const transfer = (tab: string, way: Job['way'], items: Item[], into: string, choice = 'ask') =>
+export const transfer = (
+  tab: string,
+  way: Job['way'],
+  items: Item[],
+  into: string,
+  choice = 'ask',
+  source?: string,
+) =>
   attempt(async () => {
     if (items.length === 0) return;
     set((state) => ({ preparing: state.preparing + 1, dock: 'transfers' }));
     try {
-      const count = await call<number>('transfer.start', { session: tab, way, items, into, choice });
+      const count = await call<number>('transfer.start', {
+        session: tab,
+        source,
+        way,
+        items,
+        into,
+        choice,
+      });
       if (count === 0) {
         toast('good', say('nothingToSend'));
         refresh(tab);
@@ -474,18 +820,14 @@ export const transfer = (tab: string, way: Job['way'], items: Item[], into: stri
     }
   });
 
-/** Sends or gets the selection of one side into the folder open on the other side. */
-export function transferSelection(tab: string, from: Side, into?: string): void {
-  const state = findTab(tab);
-  if (!state) return;
-  const items = targets(tab, from).map(({ path, entry }) => ({
-    path,
-    kind: entry.kind,
-    size: entry.size,
-    mtime: entry.mtime,
-  }));
-  const way = from === 'local' ? 'upload' : 'download';
-  void transfer(tab, way, items, into ?? (way === 'upload' ? state.remote.path : state.local.path));
+/** Brings the selection of one bank into the folder open on the other bank. */
+export function transferSelection(id: string, from: Side, into?: string): void {
+  const page = findTab(id);
+  if (!page) return;
+  const source = bankOf(page, from);
+  const target = bankOf(page, from === 'local' ? 'remote' : 'local');
+  const to = { tab: target.tab.id, side: target.side };
+  flow(targets(source.tab.id, source.side), to, into ?? target.tab[target.side].path);
 }
 
 export const answerConflicts = (ids: number[], choice: string) =>
@@ -509,7 +851,7 @@ function receiveJobs(changed: Job[]): void {
   for (const job of changed) {
     if (job.state === 'done' && before[job.id]?.state !== 'done') {
       const sides = touched.get(job.session) ?? new Set();
-      touched.set(job.session, sides.add(job.way === 'upload' ? 'remote' : 'local'));
+      touched.set(job.session, sides.add(job.way === 'download' ? 'local' : 'remote'));
     }
     jobs[job.id] = job;
   }

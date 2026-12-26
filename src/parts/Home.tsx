@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useText } from '../i18n';
 import type { Key } from '../i18n/en';
-import { connect, importFilezilla, label, removeProfile } from '../lib/actions';
+import { complain, connect, importServers, label, removeProfile, runTask } from '../lib/actions';
 import { formatDate, parseAddress } from '../lib/format';
 import { useStore } from '../lib/store';
-import type { Profile, Template } from '../lib/types';
+import type { Device, Profile, Template } from '../lib/types';
 import { ConnectForm } from './ConnectForm';
 import { Icon } from './Icon';
 
@@ -17,12 +17,15 @@ const empty: Profile = {
   port: 0,
   user: '',
   keyFile: '',
+  jump: '',
   remoteDir: '',
   localDir: '',
   parallel: 3,
   active: false,
   savePassword: true,
   color: '',
+  webAddress: '',
+  bookmarks: [],
   lastUsed: 0,
 };
 
@@ -41,6 +44,7 @@ export function Home() {
   const lang = useStore((state) => state.settings.lang);
   const profiles = useStore((state) => state.profiles);
   const filezilla = useStore((state) => state.filezilla);
+  const sshConfig = useStore((state) => state.sshConfig);
   const [form, setForm] = useState<{ profile: Profile; password?: string } | null>(null);
   const [address, setAddress] = useState('');
   const [bad, setBad] = useState(false);
@@ -104,7 +108,7 @@ export function Home() {
           {sorted.map((profile) => (
             <li key={profile.id}>
               <button className="server" onClick={() => void open(profile)} disabled={busy !== ''}>
-                <span className="badge">
+                <span className="badge" style={{ '--mark': profile.color || undefined }}>
                   <Icon name={profile.template} size={20} />
                 </span>
                 <span className="server-text">
@@ -127,10 +131,19 @@ export function Home() {
             </li>
           ))}
         </ul>
-        {filezilla && (
-          <button className="soft" onClick={() => void importFilezilla()}>
-            {t('importFilezilla')}
-          </button>
+        {(filezilla || sshConfig) && (
+          <div className="imports">
+            {filezilla && (
+              <button className="soft" onClick={() => void importServers('filezilla')}>
+                {t('importFilezilla')}
+              </button>
+            )}
+            {sshConfig && (
+              <button className="soft" onClick={() => void importServers('sshConfig')}>
+                {t('importSsh')}
+              </button>
+            )}
+          </div>
         )}
       </section>
       <section className="home-new">
@@ -148,7 +161,62 @@ export function Home() {
             </span>
           </button>
         ))}
+        <Nearby
+          choose={({ banner: _, ...device }) => {
+            const { start } = templates.find(({ id }) => id === device.template) ?? templates[4];
+            setForm({ profile: { ...empty, ...start, ...device } });
+          }}
+        />
       </section>
     </main>
+  );
+}
+
+/** Looks for the file servers of the home network. */
+function Nearby({ choose }: { choose: (device: Device) => void }) {
+  const t = useText();
+  const [devices, setDevices] = useState<Device[] | null>(null);
+  const [share, setShare] = useState<number | null>(null);
+  const cancel = useRef(() => {});
+  const look = async () => {
+    setShare(0);
+    setDevices(null);
+    try {
+      setDevices(
+        await runTask<Device[]>(
+          'task.nearby',
+          {},
+          ({ at, of }) => of && setShare(Number(at) / of),
+          (stop) => (cancel.current = stop),
+        ),
+      );
+    } catch (error) {
+      complain(error);
+    }
+    setShare(null);
+  };
+  return (
+    <div className="nearby">
+      <button className="template" onClick={() => (share === null ? void look() : cancel.current())}>
+        <Icon name="radar" size={26} />
+        <span>
+          <strong>{t(share === null ? 'nearby' : 'nearbyStop')}</strong>
+          <small>{t('nearbyHelp')}</small>
+        </span>
+      </button>
+      {share !== null && <progress max={1} value={share} aria-label={t('nearby')} />}
+      {devices?.length === 0 && <p className="hint">{t('nearbyNone')}</p>}
+      {devices?.map((device) => (
+        <button key={device.host + device.port} className="device" onClick={() => choose(device)}>
+          <Icon name={device.template} />
+          <span className="server-text">
+            <strong>
+              {device.host}:{device.port}
+            </strong>
+            <small>{device.banner || device.protocol.toUpperCase()}</small>
+          </span>
+        </button>
+      ))}
+    </div>
   );
 }

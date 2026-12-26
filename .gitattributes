@@ -1,5 +1,21 @@
 * text=auto eol=lf
+*.bat text eol=crlf
 *.png binary
 *.ico binary
 *.icns binary
 *.webp binary
+*.jar binary
+
+# Lock files and generated code stay folded in the changes shown by GitHub.
+package-lock.json linguist-generated=true
+Cargo.lock linguist-generated=true
+src-tauri/gen/** linguist-generated=true
+docs/** linguist-documentation
+
+# The source archive of a release holds what is needed to build the app, not the tests.
+/tests/servers export-ignore
+/tests/ui export-ignore
+/docs/images export-ignore
+/.github export-ignore
+/.gitattributes export-ignore
+/.gitignore export-ignore

@@ -3,11 +3,16 @@ import { isTauri } from '@tauri-apps/api/core';
 import { lazy, Suspense, useEffect, useRef } from 'react';
 import { Conflicts } from './dialogs/Conflicts';
 import { Palette } from './dialogs/Palette';
-import { Ask, Confirm, Identity, Rights, SettingsDialog } from './dialogs/Simple';
+import { Batch } from './dialogs/Batch';
+import { SettingsDialog, Shortcuts } from './dialogs/Settings';
+import { Ask, Confirm, Identity, Rights } from './dialogs/Simple';
 import { Compare, DeepLook, Search, ServerDialog, UsageDialog } from './dialogs/Tools';
 import { useText } from './i18n';
-import { dismiss, transfer } from './lib/actions';
-import { findTab, get, openDialog, set, useStore, type Dialog, type Tab } from './lib/store';
+import type { Key } from './i18n/en';
+import { closeTab, dismiss, duplicateTab, label, stepTab, toggleLive, transfer } from './lib/actions';
+import { bankOf, findTab, get, openDialog, set, useStore, type Dialog, type Tab } from './lib/store';
+import type { Side } from './lib/types';
+import { useTaskbar } from './lib/taskbar';
 import { Dock } from './parts/Dock';
 import { Home } from './parts/Home';
 import { Icon, type IconName } from './parts/Icon';
@@ -33,12 +38,26 @@ export function App() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        if (get().dialogs.length === 0) openDialog({ kind: 'palette' });
-      }
       // F5 would reload the page of the window.
       if (event.key === 'F5') event.preventDefault();
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      const { active: page, tabs, dialogs: open } = get();
+      const key = event.key.toLowerCase();
+      const actions: Record<string, () => void> = {
+        k: () => openDialog({ kind: 'palette' }),
+        t: () => set({ active: 'home' }),
+        w: () => page !== 'home' && closeTab(page),
+        d: () => page !== 'home' && void duplicateTab(page),
+        tab: () => stepTab(event.shiftKey ? -1 : 1),
+      };
+      // Ctrl 1 is the list of servers, Ctrl 2 the first page, and so on.
+      if (/^[1-9]$/.test(key)) {
+        const id = ['home', ...tabs.map((item) => item.id)][Number(key) - 1];
+        if (id) actions[key] = () => set({ active: id });
+      }
+      if (!actions[key]) return;
+      event.preventDefault();
+      if (open.length === 0) actions[key]();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -49,9 +68,11 @@ export function App() {
     const stop = getCurrentWebview().onDragDropEvent(({ payload }) => {
       if (payload.type !== 'drop' || payload.paths.length === 0) return;
       const { x, y } = payload.position.toLogical(window.devicePixelRatio);
-      const spot = document.elementFromPoint(x, y)?.closest('[data-drop="remote"]');
-      const open = findTab(get().active);
-      if (!spot || !open) return;
+      const spot = document.elementFromPoint(x, y)?.closest('[data-bank]');
+      const page = findTab(get().active);
+      if (!spot || !page) return;
+      const { tab: open, side } = bankOf(page, spot.getAttribute('data-bank') as Side);
+      if (side === 'local') return;
       const into = spot.getAttribute('data-folder') ?? open.remote.path;
       const items = payload.paths.map((path) => ({ path, kind: 'file' as const }));
       void transfer(open.id, 'upload', items, into);
@@ -59,10 +80,12 @@ export function App() {
     return () => void stop.then((off) => off());
   }, []);
 
+  useTaskbar(jobs);
+
   return (
     <>
       <TopBar />
-      {active === 'home' || !tab ? <Home /> : <Workspace tab={tab} key={tab.id} />}
+      {active === 'home' || !tab ? <Home /> : <Workspace page={tab} key={tab.id} />}
       {dialogs.map((dialog, index) => (
         <DialogView dialog={dialog} key={index} />
       ))}
@@ -73,29 +96,55 @@ export function App() {
   );
 }
 
-function Workspace({ tab }: { tab: Tab }) {
+function Workspace({ page }: { page: Tab }) {
   const t = useText();
-  const tool = (kind: 'search' | 'compare' | 'usage', icon: IconName) => (
-    <button onClick={() => openDialog({ kind, tab: tab.id })}>
+  const mobile = useStore((state) => state.mobile);
+  const side = useStore((state) => state.side);
+  const tool = (kind: 'search' | 'compare' | 'usage' | 'server', icon: IconName, text: Key) => (
+    <button aria-label={t(text)} title={t(text)} onClick={() => openDialog({ kind, tab: page.id })}>
       <Icon name={icon} />
-      {t(kind)}
+      {t(`tool_${kind}`)}
     </button>
   );
+  const left = page.across ? findTab(page.across) : undefined;
+  const { live } = page;
   return (
-    <main className="workspace">
+    <main className="workspace" data-shown={side}>
       <div className="toolbar">
-        {tool('search', 'search')}
-        {tool('compare', 'tools')}
-        {tool('usage', 'nas')}
-        <button onClick={() => openDialog({ kind: 'server', tab: tab.id })}>
-          <Icon name="info" />
-          {t('serverDetails')}
-        </button>
+        {tool('search', 'search', 'search')}
+        {!left && tool('compare', 'tools', 'compare')}
+        {tool('usage', 'nas', 'usage')}
+        {!left && !mobile && (
+          <button
+            aria-pressed={live !== null}
+            title={live ? `${live.local} → ${live.remote}` : t('liveShort')}
+            onClick={() => void toggleLive(page.id)}
+          >
+            <Icon name="live" />
+            {t(live ? 'liveStop' : 'live')}
+          </button>
+        )}
+        {tool('server', 'info', 'serverDetails')}
+      </div>
+      {/* A phone shows one bank at a time. */}
+      <div className="bank-switch" role="tablist">
+        {(['local', 'remote'] as const).map((bank) => (
+          <button key={bank} role="tab" aria-selected={side === bank} onClick={() => set({ side: bank })}>
+            <Icon name={bank === 'local' && !left ? 'computer' : 'servers'} />
+            <span className="cut">
+              {bank === 'remote'
+                ? label(page.session.profile)
+                : left
+                  ? label(left.session.profile)
+                  : t(mobile ? 'thisPhone' : 'thisComputer')}
+            </span>
+          </button>
+        ))}
       </div>
       <div className="banks">
-        <Pane tab={tab} side="local" />
-        <River tab={tab} />
-        <Pane tab={tab} side="remote" />
+        <Pane page={page} bank="local" />
+        <River page={page} />
+        <Pane page={page} bank="remote" />
       </div>
       <Dock />
     </main>
@@ -117,6 +166,10 @@ function DialogView({ dialog }: { dialog: Dialog }) {
       return <Rights dialog={dialog} />;
     case 'settings':
       return <SettingsDialog />;
+    case 'shortcuts':
+      return <Shortcuts />;
+    case 'batch':
+      return <Batch dialog={dialog} />;
     case 'palette':
       return <Palette />;
     case 'editor':
@@ -194,7 +247,8 @@ function Menu() {
               item.run();
             }}
           >
-            {item.label}
+            <span className="cut">{item.label}</span>
+            {item.checked && <Icon name="check" size={16} />}
             {item.shortcut && <kbd>{item.shortcut}</kbd>}
           </button>
         ) : (
@@ -216,7 +270,7 @@ function Toasts() {
   }, [toasts]);
   return (
     <div className="toasts" role="status" popover="manual" ref={box}>
-      {toasts.map(({ id, tone, title, help, raw }) => (
+      {toasts.map(({ id, tone, title, help, raw, action }) => (
         <div key={id} className={`toast ${tone}`}>
           <Icon name={tone === 'good' ? 'check' : 'info'} />
           <div>
@@ -224,6 +278,17 @@ function Toasts() {
             {help && <p>{help}</p>}
             {raw && (tone === 'bad' ? <Raw label={t('details')} text={raw} /> : <code>{raw}</code>)}
           </div>
+          {action && (
+            <button
+              className="soft"
+              onClick={() => {
+                dismiss(id);
+                action.run();
+              }}
+            >
+              {action.label}
+            </button>
+          )}
           <button className="round" aria-label={t('close')} onClick={() => dismiss(id)}>
             <Icon name="close" size={14} />
           </button>

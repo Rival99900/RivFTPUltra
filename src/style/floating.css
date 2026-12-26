@@ -1,0 +1,118 @@
+.menu {
+  position: fixed;
+  z-index: 20;
+  min-width: 220px;
+  max-width: min(420px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--bank);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 14px 36px rgb(4 24 31 / 30%);
+
+  button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    width: 100%;
+    padding: 7px 11px;
+    border-radius: 7px;
+
+    &:hover,
+    &:focus-visible {
+      background: var(--water-soft);
+      outline: none;
+    }
+
+    &.danger {
+      color: var(--bad);
+    }
+  }
+
+  hr {
+    margin: 5px 11px;
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+
+.toasts {
+  position: fixed;
+  inset: auto 20px 20px auto;
+  width: 380px;
+  max-width: calc(100vw - 40px);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  overflow: visible;
+}
+
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  margin-top: 8px;
+  padding: 12px 10px 12px 14px;
+  border-radius: 12px;
+  background: var(--bank);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 14px 36px rgb(4 24 31 / 30%);
+
+  > div {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  p {
+    color: var(--ink-2);
+  }
+
+  &.good > .icon {
+    color: var(--good);
+  }
+
+  &.bad > .icon {
+    color: var(--bad);
+  }
+
+  .round {
+    width: 26px;
+    height: 26px;
+    margin-top: -2px;
+  }
+
+  .soft {
+    min-height: 28px;
+    margin-top: -3px;
+    padding: 0 11px;
+    color: var(--water);
+  }
+}
+
+.ghost {
+  position: fixed;
+  z-index: 30;
+  left: 0;
+  top: 0;
+  max-width: 260px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--water);
+  color: var(--water-ink);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.dragging * {
+  cursor: grabbing !important;
+}

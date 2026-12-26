@@ -1,18 +1,35 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+} from 'react';
 import { explain, useText } from '../i18n';
 import type { Key } from '../i18n/en';
 import {
   allEntries,
-  create,
+  connect,
   copyPath,
+  create,
+  duplicate,
+  editOutside,
+  favoritesOf,
   go,
   goUp,
   label,
+  linkOf,
   load,
   openEntry,
+  openTrash,
+  paste,
   remove,
   rename,
+  take,
   targets,
+  toggleFavorite,
   transferSelection,
 } from '../lib/actions';
 import { beginDrag } from '../lib/drag';
@@ -29,26 +46,49 @@ import {
   sortEntries,
   type SortKey,
 } from '../lib/format';
-import { openDialog, patchPane, set, useStore, type MenuItem, type Tab } from '../lib/store';
+import {
+  get,
+  openDialog,
+  patchPane,
+  patchTab,
+  set,
+  useStore,
+  type MenuItem,
+  type Tab,
+  useBank,
+} from '../lib/store';
 import type { Entry, Side } from '../lib/types';
 import { FileIcon, Icon } from './Icon';
+import { Thumb } from './Thumb';
 
-const ROW = 34;
+const touch = window.matchMedia('(pointer: coarse)');
+/** The height of a row, and the size of a tile of the gallery. */
+const ROW = touch.matches ? 46 : 34;
+const TILE = { width: 132, height: 142 };
+const plainClick = { shiftKey: false, ctrlKey: false, metaKey: false };
 
-export function Pane({ tab, side }: { tab: Tab; side: Side }) {
+type Items = (MenuItem | null)[];
+
+/** One of the two banks of a page. The left one can hold another server. */
+export function Pane({ page, bank }: { page: Tab; bank: Side }) {
   const t = useText();
+  const { tab, side } = useBank(page, bank);
   const lang = useStore((state) => state.settings.lang);
+  const localFavorites = useStore((state) => state.settings.favorites);
   const places = useStore((state) => state.places);
-  const focused = useStore((state) => state.side === side);
+  const focused = useStore((state) => state.side === bank);
+  const mobile = useStore((state) => state.mobile);
+  const clipboard = useStore((state) => state.clipboard);
   const pane = tab[side];
   const { session } = tab;
   const remote = side === 'remote';
   const list = useRef<HTMLDivElement>(null);
   const [scroll, setScroll] = useState(0);
-  const [height, setHeight] = useState(600);
+  const [box, setBox] = useState({ width: 500, height: 600 });
   const anchor = useRef<string | null>(null);
   /** The pressed item was already selected: the click decides, unless a drag starts. */
   const undecided = useRef(false);
+  const hold = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const all = useMemo(() => allEntries(pane), [pane.entries, pane.extra]);
   const hiddenCount = useMemo(() => all.filter((entry) => entry.hidden).length, [all]);
@@ -60,26 +100,34 @@ export function Pane({ tab, side }: { tab: Tab; side: Side }) {
     return sortEntries(seen, pane.sort, pane.ascending);
   }, [all, pane.filter, pane.hidden, pane.sort, pane.ascending]);
 
+  const gallery = pane.view === 'gallery';
+  const across = gallery ? Math.max(1, Math.floor((box.width - 16) / TILE.width)) : 1;
+  const step = gallery ? TILE.height : ROW;
+  const total = Math.ceil(rows.length / across) * step;
+
   useEffect(() => {
-    const box = list.current;
-    if (!box) return;
-    const watch = new ResizeObserver(() => setHeight(box.clientHeight));
-    watch.observe(box);
+    const element = list.current;
+    if (!element) return;
+    const watch = new ResizeObserver(() =>
+      setBox({ width: element.clientWidth, height: element.clientHeight }),
+    );
+    watch.observe(element);
     return () => watch.disconnect();
   }, []);
 
   useEffect(() => {
     list.current?.scrollTo({ top: 0 });
-  }, [pane.path]);
+  }, [tab.id, side, pane.path]);
 
   useEffect(() => {
-    const box = list.current;
+    const element = list.current;
     const index = rows.findIndex((entry) => entry.name === pane.focus);
-    if (!box || index < 0) return;
-    if (index * ROW < box.scrollTop) box.scrollTop = index * ROW;
-    else if ((index + 1) * ROW > box.scrollTop + box.clientHeight)
-      box.scrollTop = (index + 1) * ROW - box.clientHeight;
-  }, [pane.focus, rows]);
+    if (!element || index < 0) return;
+    const top = Math.floor(index / across) * step;
+    if (top < element.scrollTop) element.scrollTop = top;
+    else if (top + step > element.scrollTop + element.clientHeight)
+      element.scrollTop = top + step - element.clientHeight;
+  }, [pane.focus, rows, across, step]);
 
   const patch = (change: Parameters<typeof patchPane>[2]) => patchPane(tab.id, side, change);
   const target = (entry: Entry) => ({
@@ -89,7 +137,7 @@ export function Pane({ tab, side }: { tab: Tab; side: Side }) {
     path: joinPath(side, pane.path, entry.name),
   });
 
-  const select = (entry: Entry, event: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }) => {
+  const select = (entry: Entry, event: typeof plainClick) => {
     if (event.shiftKey && anchor.current) {
       const from = rows.findIndex((row) => row.name === anchor.current);
       const to = rows.findIndex((row) => row.name === entry.name);
@@ -107,49 +155,68 @@ export function Pane({ tab, side }: { tab: Tab; side: Side }) {
     patch({ selected: new Set([entry.name]), focus: entry.name });
   };
 
-  const showMenu = (event: MouseEvent, entry?: Entry) => {
+  const openMenu = (event: MouseEvent, items: Items) => {
     event.preventDefault();
-    if (entry && !pane.selected.has(entry.name))
-      select(entry, { shiftKey: false, ctrlKey: false, metaKey: false });
-    // Read again: the selection just changed.
-    const chosen = entry ? targets(tab.id, side) : [];
-    set({ side, menu: { x: event.clientX, y: event.clientY, items: menu(chosen) } });
+    const spot = event.currentTarget.getBoundingClientRect();
+    // From a button, the menu hangs under it.
+    const hangs = event.type === 'click';
+    const [x, y] = hangs ? [spot.left, spot.bottom + 4] : [event.clientX, event.clientY];
+    set({ side: bank, menu: { x, y, items } });
   };
 
-  const menu = (chosen: ReturnType<typeof targets>): (MenuItem | null)[] => {
+  const showMenu = (event: MouseEvent, entry?: Entry) => {
+    if (entry && !pane.selected.has(entry.name)) select(entry, plainClick);
+    // Read again: the selection just changed.
+    openMenu(event, entry ? itemMenu(targets(tab.id, side)) : folderMenu());
+  };
+
+  const folderMenu = (): Items => [
+    { label: t('newFolder'), run: () => create(tab.id, side, 'folder') },
+    ...(remote ? [{ label: t('newFile'), run: () => create(tab.id, side, 'file') }] : []),
+    ...(clipboard ? [{ label: t('paste'), shortcut: 'Ctrl V', run: () => paste(tab.id, side) }] : []),
+    null,
+    { label: t('refresh'), shortcut: 'F5', run: () => void load(tab.id, side) },
+    { label: t('goTo'), shortcut: 'Ctrl L', run: askPath },
+    { label: t('copyPath'), run: () => void copyPath(pane.path) },
+    ...(remote
+      ? [
+          null,
+          { label: t('deepLook'), run: () => openDialog({ kind: 'deepLook', tab: tab.id }) },
+          { label: t('openTrash'), run: () => void openTrash(tab.id) },
+        ]
+      : []),
+  ];
+
+  const itemMenu = (chosen: ReturnType<typeof targets>): Items => {
     const one = chosen.length === 1 ? chosen[0] : null;
-    if (chosen.length === 0)
-      return [
-        { label: t('newFolder'), run: () => create(tab.id, side, 'folder') },
-        ...(remote ? [{ label: t('newFile'), run: () => create(tab.id, side, 'file') }] : []),
-        null,
-        { label: t('refresh'), shortcut: 'F5', run: () => void load(tab.id, side) },
-        { label: t('goTo'), shortcut: 'Ctrl L', run: askPath },
-        { label: t('copyPath'), run: () => void copyPath(pane.path) },
-        ...(remote
-          ? [null, { label: t('deepLook'), run: () => openDialog({ kind: 'deepLook', tab: tab.id }) }]
-          : []),
-      ];
+    const file = one && !isFolder(one.entry) ? one : null;
+    const link = one && linkOf(one);
+    const allFiles = chosen.every((item) => !isFolder(item.entry));
+    const outside = file && !mobile;
     return [
-      {
-        label: t(remote ? 'get' : 'send'),
-        shortcut: 'Ctrl ⏎',
-        run: () => transferSelection(tab.id, side),
-      },
-      ...(one
+      { label: t(sendLabel), shortcut: 'Ctrl ⏎', run: () => transferSelection(page.id, bank) },
+      ...(one ? [{ label: t(file ? 'view' : 'open'), shortcut: '⏎', run: () => void openEntry(one) }] : []),
+      ...(outside && remote ? [{ label: t('editOutside'), run: () => void editOutside(file) }] : []),
+      ...(outside && !remote
+        ? [{ label: t('openWithSystem'), run: () => void call('local.open', { path: file.path }) }]
+        : []),
+      ...(link
         ? [
-            {
-              label: t(isFolder(one.entry) ? 'open' : 'view'),
-              shortcut: '⏎',
-              run: () => void openEntry(one),
-            },
+            { label: t('openLink'), run: () => void call('link.open', { url: link }) },
+            { label: t('copyLink'), run: () => void copyPath(link) },
           ]
         : []),
-      ...(one && !remote
-        ? [{ label: t('openWithSystem'), run: () => void call('local.open', { path: one.path }) }]
-        : []),
       null,
-      ...(one ? [{ label: t('rename'), shortcut: 'F2', run: () => rename(one) }] : []),
+      { label: t('copy'), shortcut: 'Ctrl C', run: () => take(chosen, false) },
+      { label: t('cut'), shortcut: 'Ctrl X', run: () => take(chosen, true) },
+      ...(remote && session.info.canCopy && allFiles
+        ? [{ label: t('duplicate'), run: () => void duplicate(chosen) }]
+        : []),
+      ...(one ? [{ label: t('copyPath'), run: () => void copyPath(one.path) }] : []),
+      null,
+      one
+        ? { label: t('rename'), shortcut: 'F2', run: () => rename(one) }
+        : { label: t('batchTitle'), shortcut: 'F2', run: () => renameMany(chosen) },
       ...(remote && session.info.canChmod
         ? [
             {
@@ -158,18 +225,63 @@ export function Pane({ tab, side }: { tab: Tab; side: Side }) {
             },
           ]
         : []),
-      ...(one ? [{ label: t('copyPath'), run: () => void copyPath(one.path) }] : []),
-      null,
       { label: t('delete'), shortcut: t('keyDelete'), danger: true, run: () => remove(chosen) },
     ];
   };
+
+  const renameMany = (chosen: ReturnType<typeof targets>) =>
+    openDialog({ kind: 'batch', tab: tab.id, targets: chosen });
+
+  /** What the left bank shows: this computer, or a server that is open or saved. */
+  const sourceMenu = (): Items => {
+    const { tabs, profiles } = get();
+    const open = tabs.filter((item) => item.id !== page.id);
+    const ids = new Set(tabs.map((item) => item.session.profile.id));
+    const closed = profiles.filter((profile) => !ids.has(profile.id));
+    return [
+      {
+        label: t('thisComputer'),
+        checked: !page.across,
+        run: () => patchTab(page.id, { across: null }),
+      },
+      null,
+      ...open.map((item) => ({
+        label: label(item.session.profile),
+        checked: page.across === item.id,
+        run: () => patchTab(page.id, { across: item.id }),
+      })),
+      null,
+      ...closed.map((profile) => ({
+        label: t('openHere', { name: label(profile) }),
+        run: () => void connect(profile, { across: page.id }),
+      })),
+      ...(open.length + closed.length === 0
+        ? [{ label: t('addAnother'), run: () => set({ active: 'home' }) }]
+        : []),
+    ];
+  };
+
+  const favorites = remote ? favoritesOf(tab.id, side) : localFavorites;
+  const favorite = favorites.includes(pane.path);
+  const favoriteMenu = (): Items => [
+    {
+      label: t(favorite ? 'removeFavorite' : 'addFavorite'),
+      run: () => toggleFavorite(tab.id, side, pane.path),
+    },
+    null,
+    ...favorites.map((path) => ({
+      label: path,
+      checked: path === pane.path,
+      run: () => void go(tab.id, side, path),
+    })),
+  ];
 
   const askPath = () =>
     openDialog({
       kind: 'ask',
       title: t('goTo'),
       help: remote ? t('goToHelp') : undefined,
-      label: t('goTo'),
+      label: t('path'),
       value: pane.path,
       confirm: t('open'),
       done: (path) => void go(tab.id, side, path),
@@ -177,27 +289,32 @@ export function Pane({ tab, side }: { tab: Tab; side: Side }) {
 
   const onKeyDown = (event: KeyboardEvent) => {
     const index = rows.findIndex((entry) => entry.name === pane.focus);
-    const page = Math.max(1, Math.floor(height / ROW) - 1);
+    const jump = Math.max(1, Math.floor(box.height / step) - 1) * across;
     const steps: Record<string, number> = {
-      ArrowDown: index + 1,
-      ArrowUp: index - 1,
-      PageDown: index + page,
-      PageUp: index - page,
+      ArrowDown: index + across,
+      ArrowUp: index - across,
+      ...(gallery && { ArrowRight: index + 1, ArrowLeft: index - 1 }),
+      PageDown: index + jump,
+      PageUp: index - jump,
       Home: 0,
       End: rows.length - 1,
     };
     const control = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
+    const chosen = () => targets(tab.id, side);
     if (event.key in steps && rows.length > 0) {
       const next = rows[Math.min(rows.length - 1, Math.max(0, steps[event.key]))];
-      select(next, { shiftKey: event.shiftKey, ctrlKey: false, metaKey: false });
-    } else if (event.key === 'Enter' && control) transferSelection(tab.id, side);
+      select(next, { ...plainClick, shiftKey: event.shiftKey });
+    } else if (event.key === 'Enter' && control) transferSelection(page.id, bank);
     else if (event.key === 'Enter' && index >= 0) void openEntry(target(rows[index]));
     else if (event.key === 'Backspace') goUp(tab.id, side);
+    else if (event.key === 'F2' && chosen().length > 1) renameMany(chosen());
     else if (event.key === 'F2' && index >= 0) rename(target(rows[index]));
-    else if (event.key === 'Delete') remove(targets(tab.id, side));
+    else if (event.key === 'Delete') remove(chosen(), event.shiftKey);
     else if (event.key === 'F5') void load(tab.id, side);
     else if (control && key === 'a') patch({ selected: new Set(rows.map((entry) => entry.name)) });
+    else if (control && (key === 'c' || key === 'x')) take(chosen(), key === 'x');
+    else if (control && key === 'v') paste(tab.id, side);
     else if (control && key === 'h') patch({ hidden: !pane.hidden });
     else if (control && key === 'l') askPath();
     else if (event.key === 'Escape') patch({ selected: new Set(), filter: '' });
@@ -205,10 +322,37 @@ export function Pane({ tab, side }: { tab: Tab; side: Side }) {
       // Typing jumps to the next name that starts with this letter.
       const after = [...rows.slice(index + 1), ...rows.slice(0, index + 1)];
       const hit = after.find((entry) => entry.name.toLowerCase().startsWith(key));
-      if (hit) select(hit, { shiftKey: false, ctrlKey: false, metaKey: false });
+      if (hit) select(hit, plainClick);
       return;
     } else return;
     event.preventDefault();
+  };
+
+  // A finger scrolls, opens and picks; a mouse selects and drags.
+  const press = (event: PointerEvent, entry: Entry) => {
+    if (event.pointerType === 'touch') {
+      hold.current = setTimeout(() => {
+        hold.current = undefined;
+        select(entry, { ...plainClick, ctrlKey: true });
+      }, 450);
+      return;
+    }
+    if (event.button !== 0) return;
+    undecided.current = pane.selected.has(entry.name);
+    if (!undecided.current) select(entry, event);
+    beginDrag(event.nativeEvent, page.id, bank);
+  };
+
+  const click = (event: MouseEvent, entry: Entry) => {
+    if ((event.nativeEvent as globalThis.PointerEvent).pointerType !== 'touch') {
+      if (undecided.current) select(entry, event);
+      return;
+    }
+    // The long press already did its work.
+    if (hold.current === undefined) return;
+    clearTimeout(hold.current);
+    if (isFolder(entry) && pane.selected.size === 0) void openEntry(target(entry));
+    else select(entry, { ...plainClick, ctrlKey: true });
   };
 
   const header = (key: SortKey, text: string) => (
@@ -222,25 +366,42 @@ export function Pane({ tab, side }: { tab: Tab; side: Side }) {
     </button>
   );
 
-  const first = Math.max(0, Math.floor(scroll / ROW) - 8);
-  const last = Math.min(rows.length, Math.ceil((scroll + height) / ROW) + 8);
+  const first = Math.max(0, Math.floor(scroll / step) - 6) * across;
+  const last = Math.min(rows.length, (Math.ceil((scroll + box.height) / step) + 6) * across);
   const chosen = all.filter((entry) => pane.selected.has(entry.name));
   const chosenSize = formatSize(
     chosen.reduce((sum, entry) => sum + (isFolder(entry) ? 0 : entry.size), 0),
     lang,
   );
-  const steps = crumbs(side, pane.path);
+  const path = crumbs(side, pane.path);
   const problem = pane.error && explain(lang, pane.error.code);
   const spots = places.filter((place) => place.path !== '/' || place.id === 'drive');
+  const name = remote ? label(session.profile) : t('thisComputer');
+  const sendLabel: Key = page.across ? 'copyAcross' : bank === 'local' ? 'send' : 'get';
 
   return (
     <section
-      className={focused ? `pane ${side} focused` : `pane ${side}`}
-      onPointerDown={() => set({ side })}
-      data-drop={side}
+      className={`pane ${side} bank-${bank}${focused ? ' focused' : ''}`}
+      onPointerDown={() => set({ side: bank })}
+      data-bank={bank}
+      style={remote && session.profile.color ? { '--mark': session.profile.color } : undefined}
     >
       <header className="pane-head">
-        <h2>{remote ? <span className="cut">{label(session.profile)}</span> : t('thisComputer')}</h2>
+        <h2>
+          {bank === 'local' ? (
+            <button
+              className="source"
+              aria-haspopup="menu"
+              title={t('chooseSource')}
+              onClick={(event) => openMenu(event, sourceMenu())}
+            >
+              <span className="cut">{name}</span>
+              <Icon name="down" size={16} />
+            </button>
+          ) : (
+            <span className="cut">{name}</span>
+          )}
+        </h2>
         {remote ? (
           <button
             className={session.info.encryption ? 'chip safe' : 'chip open'}
@@ -278,18 +439,24 @@ export function Pane({ tab, side }: { tab: Tab; side: Side }) {
           <Icon name="up" />
         </button>
         <div className="crumbs">
-          {steps.map((step, index) => (
+          {path.map((part, index) => (
             <button
-              key={step.path}
-              disabled={index === steps.length - 1}
-              onClick={() => void go(tab.id, side, step.path)}
+              key={part.path}
+              disabled={index === path.length - 1}
+              onClick={() => void go(tab.id, side, part.path)}
             >
-              {step.name}
+              {part.name}
             </button>
           ))}
         </div>
-        <button className="round" aria-label={t('goTo')} title={`${t('goTo')} (Ctrl L)`} onClick={askPath}>
-          <Icon name="chevron" />
+        <button
+          className={favorite ? 'round starred' : 'round'}
+          aria-label={t('favorites')}
+          aria-haspopup="menu"
+          title={t('favorites')}
+          onClick={(event) => openMenu(event, favoriteMenu())}
+        >
+          <Icon name="star" />
         </button>
         <button
           className="round"
@@ -301,11 +468,14 @@ export function Pane({ tab, side }: { tab: Tab; side: Side }) {
         </button>
         <button
           className="round"
-          aria-label={t('newFolder')}
-          title={t('newFolder')}
-          onClick={() => create(tab.id, side, 'folder')}
+          aria-label={t('moreActions')}
+          aria-haspopup="menu"
+          title={t('moreActions')}
+          onClick={(event) =>
+            openMenu(event, chosen.length > 0 ? itemMenu(targets(tab.id, side)) : folderMenu())
+          }
         >
-          <Icon name="plus" />
+          <Icon name="dots" />
         </button>
       </div>
 
@@ -329,13 +499,21 @@ export function Pane({ tab, side }: { tab: Tab; side: Side }) {
           <span>{t(pane.hidden ? 'hiddenShown' : 'hiddenOff')}</span>
         </button>
         {remote && (
-          <button className="soft" onClick={() => openDialog({ kind: 'deepLook', tab: tab.id })}>
+          <button className="soft deeper" onClick={() => openDialog({ kind: 'deepLook', tab: tab.id })}>
             {t('deepLook')}
           </button>
         )}
+        <button
+          className="soft view"
+          aria-label={t(gallery ? 'asList' : 'asGallery')}
+          title={t(gallery ? 'asList' : 'asGallery')}
+          onClick={() => patch({ view: gallery ? 'list' : 'gallery' })}
+        >
+          <Icon name={gallery ? 'list' : 'gallery'} />
+        </button>
       </div>
 
-      <div className={rows.length * ROW > height ? 'columns scrolls' : 'columns'}>
+      <div className={total > box.height ? 'columns scrolls' : 'columns'}>
         {header('name', t('name'))}
         {header('size', t('size'))}
         {header('mtime', t('modified'))}
@@ -343,21 +521,21 @@ export function Pane({ tab, side }: { tab: Tab; side: Side }) {
       </div>
 
       <div
-        className={pane.loading ? 'list loading' : 'list'}
+        className={`list${pane.loading ? ' loading' : ''}${gallery ? ' tiles' : ''}`}
         ref={list}
         tabIndex={0}
         role="listbox"
         aria-multiselectable="true"
-        aria-label={remote ? label(session.profile) : t('thisComputer')}
+        aria-label={name}
         aria-busy={pane.loading}
         onScroll={(event) => setScroll(event.currentTarget.scrollTop)}
         onKeyDown={onKeyDown}
         onContextMenu={(event) => {
-          if (event.target === event.currentTarget) patch({ selected: new Set() });
+          patch({ selected: new Set() });
           showMenu(event);
         }}
         onClick={(event) => {
-          if (event.target === event.currentTarget) patch({ selected: new Set() });
+          if (!(event.target as Element).closest('.row')) patch({ selected: new Set() });
         }}
       >
         {problem ? (
@@ -383,50 +561,57 @@ export function Pane({ tab, side }: { tab: Tab; side: Side }) {
             ) : (
               <>
                 <strong>{t('emptyFolder')}</strong>
-                {remote && <p>{t('emptyRemoteHelp')}</p>}
+                {remote && !mobile && <p>{t('emptyRemoteHelp')}</p>}
               </>
             )}
           </div>
         ) : (
-          <div className="rows" style={{ height: rows.length * ROW }}>
-            {rows.slice(first, last).map((entry, index) => {
-              const picked = pane.selected.has(entry.name);
+          <div className="rows" style={{ height: total }}>
+            {rows.slice(first, last).map((entry, place) => {
+              const index = first + place;
+              const top = Math.floor(index / across) * step;
+              const width = 100 / across;
+              const folder = isFolder(entry);
+              const kind = `${entry.hidden ? ' hidden-item' : ''}${pane.focus === entry.name ? ' at' : ''}`;
               return (
                 <div
                   key={entry.name}
                   role="option"
-                  aria-selected={picked}
-                  className={`row${entry.hidden ? ' hidden-item' : ''}${pane.focus === entry.name ? ' at' : ''}`}
-                  style={{ top: (first + index) * ROW }}
-                  data-drop={isFolder(entry) ? side : undefined}
-                  data-folder={isFolder(entry) ? joinPath(side, pane.path, entry.name) : undefined}
+                  aria-selected={pane.selected.has(entry.name)}
+                  className={`${gallery ? 'row tile' : 'row'}${kind}`}
+                  style={
+                    gallery
+                      ? { top, height: step, left: `${(index % across) * width}%`, width: `${width}%` }
+                      : { top, height: step }
+                  }
+                  data-bank={folder ? bank : undefined}
+                  data-folder={folder ? joinPath(side, pane.path, entry.name) : undefined}
                   title={entry.hidden ? t(`explain_${entry.hidden}` as Key) : undefined}
-                  onPointerDown={(event) => {
-                    if (event.button !== 0) return;
-                    undecided.current = picked;
-                    if (!picked) select(entry, event);
-                    beginDrag(event.nativeEvent, tab.id, side);
-                  }}
-                  onClick={(event) => {
-                    if (undecided.current) select(entry, event);
-                  }}
-                  onDoubleClick={() => void openEntry(target(entry))}
+                  onPointerDown={(event) => press(event, entry)}
+                  onPointerCancel={() => clearTimeout(hold.current)}
+                  onClick={(event) => click(event, entry)}
+                  onDoubleClick={() => !touch.matches && void openEntry(target(entry))}
                   onContextMenu={(event) => {
                     event.stopPropagation();
-                    showMenu(event, entry);
+                    // On a phone, the long press selects instead.
+                    if (touch.matches) event.preventDefault();
+                    else showMenu(event, entry);
                   }}
                 >
+                  {gallery && (
+                    <Thumb entry={entry} path={target(entry).path} session={remote ? tab.id : null} />
+                  )}
                   <span className="col-name">
-                    <FileIcon entry={entry} />
+                    {!gallery && <FileIcon entry={entry} />}
                     <span className="cut">{entry.name}</span>
-                    {entry.target && <span className="to cut">{entry.target}</span>}
-                    {entry.hidden && entry.hidden !== 'dot' && (
+                    {!gallery && entry.target && <span className="to cut">{entry.target}</span>}
+                    {!gallery && entry.hidden && entry.hidden !== 'dot' && (
                       <span className="tag">{t(`tag_${entry.hidden}` as Key)}</span>
                     )}
                   </span>
-                  <span className="col-size">{isFolder(entry) ? '' : formatSize(entry.size, lang)}</span>
-                  <span className="col-mtime">{formatDate(entry.mtime, lang)}</span>
-                  {remote && <span className="col-mode">{formatMode(entry.mode)}</span>}
+                  <span className="col-size">{folder ? '' : formatSize(entry.size, lang)}</span>
+                  {!gallery && <span className="col-mtime">{formatDate(entry.mtime, lang)}</span>}
+                  {!gallery && remote && <span className="col-mode">{formatMode(entry.mode)}</span>}
                 </div>
               );
             })}
@@ -435,17 +620,28 @@ export function Pane({ tab, side }: { tab: Tab; side: Side }) {
       </div>
 
       <footer className="pane-foot">
-        <span>
+        <span className="cut">
           {chosen.length === 1 && isFolder(chosen[0])
             ? t('selectedFolder')
             : chosen.length > 0
-              ? t('selected', {
-                  count: chosen.length,
-                  size: chosenSize,
-                })
+              ? t('selected', { count: chosen.length, size: chosenSize })
               : t('items', { count: rows.length })}
+          {hiddenCount > 0 && <span className="lit">{t('hiddenCount', { count: hiddenCount })}</span>}
         </span>
-        {hiddenCount > 0 && <span className="lit">{t('hiddenCount', { count: hiddenCount })}</span>}
+        {pane.space && (
+          <span className="room" title={pane.space.total ? formatSize(pane.space.total, lang) : undefined}>
+            {pane.space.total !== null && pane.space.total > 0 && (
+              <meter
+                aria-hidden="true"
+                max={1}
+                high={0.9}
+                optimum={0}
+                value={1 - pane.space.free / pane.space.total}
+              />
+            )}
+            {t('free', { size: formatSize(pane.space.free, lang) })}
+          </span>
+        )}
       </footer>
     </section>
   );

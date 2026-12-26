@@ -299,7 +299,15 @@ impl Transfers {
                 let mut from = source.borrow().await?;
                 let trips = plan_relays(&mut from, &mut remote, items, into).await;
                 source.give_back(from);
-                trips
+                let (a, b) = (&source.profile, &ends.session.profile);
+                let same_server = a.host == b.host && a.port() == b.port() && a.user == b.user;
+                match trips {
+                    // A file copied onto itself would be emptied.
+                    Ok(trips) if same_server && trips.iter().any(|trip| trip.local == Path::new(&trip.remote)) => {
+                        Err(Error::new("same_place", ""))
+                    }
+                    trips => trips,
+                }
             }
             (Way::Relay, None) => Err(Error::new("bad_request", "source")),
         };

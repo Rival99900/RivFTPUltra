@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { crumbs, formatMode, formatSize, joinPath, parentPath, parseAddress, sortEntries } from './format';
+import {
+  badNames,
+  batchName,
+  crumbs,
+  formatMode,
+  formatSize,
+  freeName,
+  joinPath,
+  parentPath,
+  parseAddress,
+  sortEntries,
+  webLink,
+} from './format';
 import type { Entry } from './types';
 
 const entry = (name: string, kind: Entry['kind'] = 'file', size = 0): Entry => ({
@@ -74,4 +86,29 @@ describe('display', () => {
     expect(names(true)).toEqual(['z', 'f2', 'f10']);
     expect(names(false)).toEqual(['z', 'f10', 'f2']);
   });
+});
+
+test('a free name keeps the extension', () => {
+  expect(freeName('photo.jpg', new Set(['photo.jpg']))).toBe('photo (2).jpg');
+  expect(freeName('photo.jpg', new Set(['photo (2).jpg']))).toBe('photo (3).jpg');
+  expect(freeName('.env', new Set())).toBe('.env (2)');
+});
+
+test('many names change with one rule', () => {
+  const rule = { find: '', replace: '', before: '', after: '', letters: 'same', from: null } as const;
+  expect(batchName('IMG_1.JPG', false, 0, 3, { ...rule, find: 'IMG_', replace: 'sea ' })).toBe('sea 1.JPG');
+  expect(batchName('a.txt', false, 8, 12, { ...rule, after: ' ', from: 1 })).toBe('a 09.txt');
+  expect(batchName('v1.2 FINAL', true, 0, 1, { ...rule, letters: 'lower' })).toBe('v1.2 final');
+  expect([...badNames(['a', 'A', 'b/c', ' ', 'taken', 'fine'], ['Taken'])]).toEqual([
+    'A',
+    'b/c',
+    ' ',
+    'taken',
+  ]);
+});
+
+test('a file of a website has an address', () => {
+  expect(webLink('example.org', '/', '/public_html/a b/c.php')).toBe('https://example.org/a%20b/c.php');
+  expect(webLink('http://example.org/', '/site', '/site/x.css')).toBe('http://example.org/x.css');
+  expect(webLink('example.org', '/home/riv', '/home/riv/www')).toBe('https://example.org/');
 });

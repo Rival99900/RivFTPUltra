@@ -14,9 +14,9 @@ import { useEffect, useRef, useState } from 'react';
 import { explain, useText } from '../i18n';
 import { complain, load, toast } from '../lib/actions';
 import { asEngineError, call } from '../lib/engine';
-import { formatSize } from '../lib/format';
+import { formatDate, formatSize } from '../lib/format';
 import { closeDialog, openDialog, useStore, type Target } from '../lib/store';
-import type { EngineError, Entry, FileContent } from '../lib/types';
+import type { EngineError, Entry, FileContent, Version } from '../lib/types';
 import { Modal } from './Modal';
 
 const colors = HighlightStyle.define([
@@ -59,6 +59,7 @@ export default function Editor({ target }: { target: Target }) {
   const [error, setError] = useState<EngineError | null>(null);
   const [changed, setChanged] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [versions, setVersions] = useState<Version[]>([]);
   const box = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const known = useRef<Entry | null>(null);
@@ -74,6 +75,23 @@ export default function Editor({ target }: { target: Target }) {
       (problem) => setError(asEngineError(problem)),
     );
   }, [session, target.path]);
+
+  const listVersions = () => {
+    if (session) call<Version[]>('file.versions', { session, path: target.path }).then(setVersions, () => {});
+  };
+  useEffect(listVersions, [session, target.path]);
+
+  /** Puts an older version in the editor. Nothing changes on the server until it is saved. */
+  const bringBack = (version: string) => {
+    call<FileContent>('file.read', { session: version ? null : session, path: version || target.path }).then(
+      ({ text }) => {
+        const editor = view.current;
+        if (editor && text !== undefined)
+          editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text } });
+      },
+      complain,
+    );
+  };
 
   const save = async (force = false) => {
     if (!file || !view.current) return;
@@ -92,6 +110,7 @@ export default function Editor({ target }: { target: Target }) {
       setChanged(false);
       toast('good', t(session ? 'saved' : 'savedLocal'));
       void load(target.tab, target.side);
+      listVersions();
     } catch (problem) {
       if (asEngineError(problem).code === 'changed_on_server')
         openDialog({
@@ -171,6 +190,22 @@ export default function Editor({ target }: { target: Target }) {
             {formatSize(file.size, lang)}
             {file.encoding ? `, ${file.encoding.toUpperCase()}` : ''}
           </span>
+        )}
+        {versions.length > 0 && file?.text !== undefined && (
+          <select
+            className="versions"
+            aria-label={t('versions')}
+            title={t('versions')}
+            defaultValue=""
+            onChange={(event) => bringBack(event.target.value)}
+          >
+            <option value="">{t('versionNow')}</option>
+            {versions.map((version) => (
+              <option key={version.path} value={version.path}>
+                {formatDate(version.at, lang)}, {formatSize(version.size, lang)}
+              </option>
+            ))}
+          </select>
         )}
         <button type="button" className="soft" onClick={leave}>
           {t('close')}

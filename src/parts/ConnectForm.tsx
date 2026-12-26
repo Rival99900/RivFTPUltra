@@ -8,9 +8,22 @@ import { Icon } from './Icon';
 
 const usualPort: Record<Protocol, number> = { auto: 21, ftp: 21, ftps: 21, 'ftps-implicit': 990, sftp: 22 };
 
+/** A color tells the site that is live from the one for tests. */
+const colors: [Key, string][] = [
+  ['color_none', ''],
+  ['color_red', '#e5484d'],
+  ['color_orange', '#f08a24'],
+  ['color_green', '#35a76a'],
+  ['color_blue', '#3f8ef0'],
+  ['color_purple', '#9a63e0'],
+  ['color_pink', '#e0569b'],
+];
+
 export function ConnectForm(props: { profile: Profile; password?: string; close: () => void }) {
   const t = useText();
   const sshKeys = useStore((state) => state.sshKeys);
+  const profiles = useStore((state) => state.profiles);
+  const mobile = useStore((state) => state.mobile);
   const [profile, setProfile] = useState(props.profile);
   const [password, setPassword] = useState(props.password ?? '');
   const [busy, setBusy] = useState(false);
@@ -18,7 +31,9 @@ export function ConnectForm(props: { profile: Profile; password?: string; close:
   const { template } = props.profile;
   const known = props.profile.id !== '';
   const ssh = profile.protocol === 'sftp';
-  const keys = [...new Set([...sshKeys, props.profile.keyFile].filter(Boolean))];
+  const keys = [...new Set([...sshKeys, props.profile.keyFile].filter((key) => key && key !== '@agent'))];
+  const gates = profiles.filter((other) => other.protocol === 'sftp' && other.id !== profile.id);
+  const agent = profile.keyFile === '@agent';
 
   const submit = async (save: boolean) => {
     setBusy(true);
@@ -26,7 +41,7 @@ export function ConnectForm(props: { profile: Profile; password?: string; close:
       const target = save ? await saveProfile(profile, password) : profile;
       // An empty field on a known server means "use the saved password".
       const secret = password || (known ? undefined : '');
-      if (await connect(target, secret)) props.close();
+      if (await connect(target, { password: secret })) props.close();
     } catch (error) {
       complain(error);
     }
@@ -94,9 +109,10 @@ export function ConnectForm(props: { profile: Profile; password?: string; close:
           />
         </label>
         <label>
-          {t(ssh && profile.keyFile ? 'passphrase' : 'password')}
+          {t(ssh && profile.keyFile && !agent ? 'passphrase' : 'password')}
           <input
             type="password"
+            disabled={ssh && agent}
             value={password}
             autoComplete="off"
             placeholder={known && profile.savePassword ? t('passwordKept') : ''}
@@ -108,6 +124,7 @@ export function ConnectForm(props: { profile: Profile; password?: string; close:
             {t('keyFile')}
             <select value={profile.keyFile} onChange={(event) => change({ keyFile: event.target.value })}>
               <option value="">{t('noKey')}</option>
+              {!mobile && <option value="@agent">{t('sshAgent')}</option>}
               {keys.map((key) => (
                 <option key={key}>{key}</option>
               ))}
@@ -121,7 +138,7 @@ export function ConnectForm(props: { profile: Profile; password?: string; close:
           checked={profile.savePassword}
           onChange={(event) => change({ savePassword: event.target.checked })}
         />
-        {t('passwordSafe')}
+        {t(mobile ? 'passwordSafePhone' : 'passwordSafe')}
       </label>
       <details open={template === 'other'}>
         <summary>{t('moreOptions')}</summary>
@@ -170,6 +187,44 @@ export function ConnectForm(props: { profile: Profile; password?: string; close:
               onChange={(event) => change({ parallel: Number(event.target.value) || 1 })}
             />
           </label>
+          {ssh && gates.length > 0 && (
+            <label>
+              {t('jump')}
+              <select value={profile.jump} onChange={(event) => change({ jump: event.target.value })}>
+                <option value="">{t('noJump')}</option>
+                {gates.map((gate) => (
+                  <option key={gate.id} value={gate.id}>
+                    {gate.name || gate.host}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label className={ssh && gates.length > 0 ? 'wide' : undefined}>
+            {t('webAddress')}
+            <input
+              value={profile.webAddress}
+              spellCheck={false}
+              placeholder="https://example.org"
+              onChange={(event) => change({ webAddress: event.target.value.trim() })}
+            />
+          </label>
+          <fieldset className="wide">
+            <legend>{t('color')}</legend>
+            <div className="colors">
+              {colors.map(([name, value]) => (
+                <button
+                  type="button"
+                  key={name}
+                  aria-label={t(name)}
+                  title={t(name)}
+                  aria-pressed={profile.color === value}
+                  style={{ '--mark': value || undefined }}
+                  onClick={() => change({ color: value })}
+                />
+              ))}
+            </div>
+          </fieldset>
         </div>
         {!ssh && (
           <label className="check">

@@ -13,9 +13,11 @@
     "build": "tsc --noEmit && vite build",
     "check": "tsc --noEmit && prettier --check . && cargo fmt --all --check && cargo clippy --workspace --all-targets --features rivftp-core/lab -- -D warnings",
     "format": "prettier --write . && cargo fmt --all",
-    "test": "vitest run && cargo test -p rivftp-core",
-    "test:lab": "sudo tests/servers/lab.sh start && cargo test -p rivftp-core --features lab --test lab -- --test-threads=1",
-    "test:ui": "playwright test",
+    "lab": "sudo tests/servers/lab.sh start",
+    "test": "vitest run && cargo test -p rivftp-core --lib",
+    "test:servers": "cargo test -p rivftp-core --features lab --test lab",
+    "test:ui": "playwright test -c tests/ui",
+    "test:all": "npm test && npm run test:servers && npm run test:ui",
     "tauri": "tauri"
   },
   "dependencies": {
@@ -50,5 +52,10 @@
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"
+  },
+  "prettier": {
+    "printWidth": 110,
+    "singleQuote": true,
+    "trailingComma": "all"
   }
 }

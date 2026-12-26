@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { useText } from '../i18n';
 import type { Key } from '../i18n/en';
 import { call } from '../lib/engine';
-import { complain, load, saveSettings } from '../lib/actions';
+import { complain, load } from '../lib/actions';
 import { formatDate, formatMode, isFolder } from '../lib/format';
-import { closeDialog, useStore, type Dialog, type Settings } from '../lib/store';
+import { closeDialog, useStore, type Dialog } from '../lib/store';
 import { Modal } from './Modal';
 
 type Of<K extends Dialog['kind']> = Extract<Dialog, { kind: K }>;
@@ -77,6 +77,8 @@ export function Identity({ dialog }: { dialog: Of<'identity'> }) {
   const lang = useStore((state) => state.settings.lang);
   const { error, profile } = dialog;
   const detail = (error.detail ?? {}) as {
+    /** The server itself, or the one in front of it. */
+    address?: string;
     fingerprint?: string;
     subject?: string;
     until?: number;
@@ -85,15 +87,16 @@ export function Identity({ dialog }: { dialog: Of<'identity'> }) {
   const changed = error.code.endsWith('_changed');
   const title = changed ? 'changedTitle' : error.code === 'cert_unknown' ? 'certTitle' : 'hostTitle';
   const help = changed ? 'changedHelp' : error.code === 'cert_unknown' ? 'certHelp' : 'hostHelp';
-  const usual = { sftp: 22, 'ftps-implicit': 990, auto: 21, ftp: 21, ftps: 21 }[profile.protocol];
   return (
     <Modal
       title={t(title)}
       size="medium"
       onSubmit={() => {
         closeDialog();
-        const address = `${profile.host}:${profile.port || usual}`;
-        call('trust.add', { address, fingerprint: detail.fingerprint }).then(dialog.done, complain);
+        call('trust.add', { address: detail.address, fingerprint: detail.fingerprint }).then(
+          dialog.done,
+          complain,
+        );
       }}
     >
       <p>{t(help, { host: profile.host })}</p>
@@ -205,57 +208,6 @@ export function Rights({ dialog }: { dialog: Of<'rights'> }) {
         </button>
         <button className="main">{t('apply')}</button>
       </footer>
-    </Modal>
-  );
-}
-
-export function SettingsDialog() {
-  const t = useText();
-  const settings = useStore((state) => state.settings);
-  const version = useStore((state) => state.version);
-  const choice = <K extends keyof Settings>(key: K, value: Settings[K], text: string) => (
-    <button
-      type="button"
-      aria-pressed={settings[key] === value}
-      onClick={() => saveSettings({ [key]: value } as Partial<Settings>)}
-    >
-      {text}
-    </button>
-  );
-  return (
-    <Modal title={t('settings')} size="medium">
-      <div className="setting">
-        <span>{t('language')}</span>
-        <div className="choices">
-          {choice('lang', 'en', 'English')}
-          {choice('lang', 'fr', 'Français')}
-        </div>
-      </div>
-      <div className="setting">
-        <span>{t('theme')}</span>
-        <div className="choices">
-          {choice('theme', 'auto', t('themeAuto'))}
-          {choice('theme', 'light', t('themeLight'))}
-          {choice('theme', 'dark', t('themeDark'))}
-        </div>
-      </div>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={settings.hiddenRemote}
-          onChange={(event) => saveSettings({ hiddenRemote: event.target.checked })}
-        />
-        {t('showHiddenRemote')}
-      </label>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={settings.hiddenLocal}
-          onChange={(event) => saveSettings({ hiddenLocal: event.target.checked })}
-        />
-        {t('showHiddenLocal')}
-      </label>
-      <p className="hint">{t('about', { version })}</p>
     </Modal>
   );
 }

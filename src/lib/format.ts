@@ -116,3 +116,70 @@ function decode(text: string): string {
     return text;
   }
 }
+
+/** `photo.jpg` becomes `photo (2).jpg`, or the next number that is free. */
+export function freeName(name: string, taken: ReadonlySet<string>): string {
+  const dot = name.lastIndexOf('.');
+  const [stem, end] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+  let number = 2;
+  while (taken.has(`${stem} (${number})${end}`)) number += 1;
+  return `${stem} (${number})${end}`;
+}
+
+/** Folders that web hosts give as the root of the site. */
+const siteRoots = ['public_html', 'www', 'htdocs', 'httpdocs', 'web', 'html'];
+
+export function webLink(site: string, root: string, path: string): string {
+  const parts = path.split('/').filter(Boolean);
+  const known = parts.findIndex((part) => siteRoots.includes(part));
+  const base = root.split('/').filter(Boolean);
+  const inside = base.every((part, index) => parts[index] === part) ? base.length : 0;
+  const rest = parts
+    .slice(Math.max(known + 1, inside))
+    .map(encodeURIComponent)
+    .join('/');
+  const start = /^https?:\/\//i.test(site) ? site : `https://${site}`;
+  return `${start.replace(/\/+$/, '')}/${rest}`;
+}
+
+export interface BatchRule {
+  find: string;
+  replace: string;
+  before: string;
+  after: string;
+  letters: 'same' | 'lower' | 'upper';
+  /** The first number, or null for no numbering. */
+  from: number | null;
+}
+
+/** The new name of the item at this place in the list. Extensions are left alone. */
+export function batchName(
+  name: string,
+  folder: boolean,
+  index: number,
+  count: number,
+  rule: BatchRule,
+): string {
+  const dot = folder ? -1 : name.lastIndexOf('.');
+  const [stem, end] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+  let next = rule.find ? stem.replaceAll(rule.find, rule.replace) : stem;
+  if (rule.letters === 'lower') next = next.toLowerCase();
+  if (rule.letters === 'upper') next = next.toUpperCase();
+  let number = '';
+  if (rule.from !== null) {
+    const width = String(rule.from + count - 1).length;
+    number = String(rule.from + index).padStart(width, '0');
+  }
+  return `${rule.before}${next}${rule.after}${number}${end}`;
+}
+
+/** Names that would be empty, impossible, or used twice. */
+export function badNames(names: string[], others: Iterable<string>): Set<string> {
+  const seen = new Set([...others].map((name) => name.toLowerCase()));
+  const bad = new Set<string>();
+  for (const name of names) {
+    if (!name.trim() || /[/\\]/.test(name) || seen.has(name.toLowerCase())) bad.add(name);
+    seen.add(name.toLowerCase());
+  }
+  return bad;
+}

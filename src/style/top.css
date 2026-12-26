@@ -1,0 +1,121 @@
+.top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 52px;
+  padding: 0 14px;
+  color: var(--deep-ink);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 9px;
+  font-size: 18px;
+  letter-spacing: -0.01em;
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px;
+}
+
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  flex: none;
+  padding: 0 12px;
+  border-radius: 8px;
+  color: var(--deep-ink-2);
+  font-weight: 600;
+  max-width: 220px;
+
+  &:hover {
+    color: var(--deep-ink);
+  }
+
+  &[aria-current='true'] {
+    background: var(--deep-2);
+    color: var(--deep-ink);
+  }
+}
+
+.tab-wrap {
+  position: relative;
+  display: flex;
+  flex: none;
+
+  .tab {
+    padding-right: 32px;
+  }
+}
+
+/* The color of a server runs under its page, like a buoy seen in the water. */
+.marked .tab {
+  box-shadow: inset 0 -3px 0 -0.5px var(--mark);
+}
+
+.new-page {
+  margin-left: -8px;
+}
+
+.update-button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--flame);
+  color: #3a2600;
+  font-weight: 650;
+  white-space: nowrap;
+
+  &:hover {
+    filter: brightness(1.08);
+  }
+}
+
+.tab-close {
+  position: absolute;
+  right: 6px;
+  top: 7px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: var(--deep-ink-2);
+
+  &:hover {
+    background: var(--deep);
+    color: var(--deep-ink);
+  }
+}
+
+.palette-button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--deep-2);
+  color: var(--deep-ink-2);
+  white-space: nowrap;
+
+  &:hover {
+    color: var(--deep-ink);
+  }
+
+  kbd {
+    margin-left: 14px;
+  }
+}

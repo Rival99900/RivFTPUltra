@@ -43,7 +43,7 @@ export function Conflicts({ jobs }: { jobs: Job[] }) {
         )
       }
     >
-      <p className="where">{job.way === 'upload' ? job.remote : job.local}</p>
+      <p className="where">{job.way === 'download' ? job.local : job.remote}</p>
       <div className="versus">
         {side('conflictHere', existing?.size ?? 0, existing?.mtime ?? null)}
         {side('conflictNew', job.size, job.mtime)}

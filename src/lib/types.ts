@@ -1,3 +1,10 @@
+declare module 'react' {
+  interface CSSProperties {
+    /** The color that the person gave to a server. */
+    '--mark'?: string;
+  }
+}
+
 export type Kind = 'file' | 'dir' | 'link';
 export type Hidden = 'dot' | 'server' | 'system' | 'unlisted';
 export type Side = 'local' | 'remote';
@@ -26,13 +33,18 @@ export interface Profile {
   host: string;
   port: number;
   user: string;
+  /** A path, or `@agent`. */
   keyFile: string;
+  /** The id of the SSH server to go through. */
+  jump: string;
   remoteDir: string;
   localDir: string;
   parallel: number;
   active: boolean;
   savePassword: boolean;
   color: string;
+  webAddress: string;
+  bookmarks: string[];
   lastUsed: number;
 }
 
@@ -45,6 +57,8 @@ export interface ServerInfo {
   canResume: boolean;
   canChmod: boolean;
   canSetTime: boolean;
+  canCopy: boolean;
+  canHash: boolean;
 }
 
 export interface Session {
@@ -66,7 +80,9 @@ export type JobState =
 export interface Job {
   id: number;
   session: string;
-  way: 'download' | 'upload';
+  /** The server the file comes from, when it goes from one server to another. */
+  from: string | null;
+  way: 'download' | 'upload' | 'relay';
   name: string;
   local: string;
   remote: string;
@@ -77,7 +93,28 @@ export interface Job {
   error: EngineError | null;
   tries: number;
   mtime: number | null;
+  /** Both sides gave the same SHA-256. */
+  verified: boolean;
   existing: Entry | null;
+}
+
+export interface Space {
+  free: number;
+  total: number | null;
+}
+
+export interface Device {
+  host: string;
+  port: number;
+  protocol: Protocol;
+  banner: string;
+  template: Template;
+}
+
+export interface Version {
+  path: string;
+  at: number;
+  size: number;
 }
 
 export interface Place {

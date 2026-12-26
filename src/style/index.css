@@ -1,0 +1,12 @@
+/* One file for each part of the screen. The last one adapts all of them to small screens. */
+@import './base.css';
+@import './controls.css';
+@import './top.css';
+@import './home.css';
+@import './workspace.css';
+@import './pane.css';
+@import './river.css';
+@import './dock.css';
+@import './dialogs.css';
+@import './floating.css';
+@import './small.css';

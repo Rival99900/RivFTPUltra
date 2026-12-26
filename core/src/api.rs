@@ -95,6 +95,13 @@ impl App {
         self.transfers.verify.store(settings["verify"].as_bool().unwrap_or(false), Relaxed);
     }
 
+    /// In the order they were opened, which is the order of the pages.
+    fn open_sessions(&self) -> Vec<Value> {
+        let mut list: Vec<_> = self.sessions.lock().unwrap().values().cloned().collect();
+        list.sort_by_key(|session| session.since);
+        list.iter().map(|session| session.describe()).collect()
+    }
+
     fn session(&self, args: &Value) -> Result<Arc<Session>> {
         self.session_by_id(text(args, "session")?)
     }
@@ -115,7 +122,7 @@ impl App {
                 "windows": cfg!(windows),
                 "version": env!("CARGO_PKG_VERSION"),
                 "transfers": self.transfers.list(),
-                "sessions": self.sessions.lock().unwrap().values().map(|s| s.describe()).collect::<Vec<_>>(),
+                "sessions": self.open_sessions(),
                 "filezilla": filezilla::default_file(),
                 "sshConfig": sshconfig::default_file(),
                 "sshKeys": local::ssh_keys(),
@@ -336,6 +343,16 @@ impl App {
                 blocking(move || local::delete(&paths)).await.map(|()| Value::Null)
             }
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            "link.open" => {
+                let url = text(args, "url")?;
+                if !url.starts_with("https://") && !url.starts_with("http://") {
+                    return Err(Error::new("bad_request", url));
+                }
+                blocking(move || opener::open_browser(url).map_err(|error| Error::new("system", error.to_string())))
+                    .await?;
+                Ok(Value::Null)
+            }
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             "local.open" => {
                 let path: PathBuf = field(args, "path")?;
                 blocking(move || opener::open(path).map_err(|error| Error::new("system", error.to_string())))
@@ -379,6 +396,7 @@ impl App {
             Some((gate, secret))
         };
         let id = text(args, "session")?;
+        let address = profile.address();
         let _one_at_a_time = self.connecting.lock().await;
         let session = Session::open(
             id.clone(),
@@ -389,7 +407,14 @@ impl App {
             self.trust.clone(),
             self.events.clone(),
         )
-        .await?;
+        .await
+        .map_err(|mut error| {
+            // An identity to confirm says whose it is. It can be the server in front of this one.
+            if let Some(detail) = error.detail.as_object_mut() {
+                detail.entry("address").or_insert_with(|| address.into());
+            }
+            error
+        })?;
         let described = session.describe();
         self.sessions.lock().unwrap().insert(id, session.clone());
         if !session.profile.id.is_empty()

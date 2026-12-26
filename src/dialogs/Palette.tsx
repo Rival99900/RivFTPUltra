@@ -1,7 +1,17 @@
 import { useMemo, useState } from 'react';
 import { useText } from '../i18n';
-import { connect, create, label, load, refresh } from '../lib/actions';
-import { closeDialog, openDialog, patchPane, set, useStore } from '../lib/store';
+import {
+  closeTab,
+  connect,
+  create,
+  duplicateTab,
+  label,
+  load,
+  openTrash,
+  refresh,
+  toggleLive,
+} from '../lib/actions';
+import { bankOf, closeDialog, openDialog, patchPane, set, useStore } from '../lib/store';
 import { Modal } from './Modal';
 
 const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -9,7 +19,7 @@ const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toL
 /** Every action by its name, for those who prefer the keyboard. */
 export function Palette() {
   const t = useText();
-  const { profiles, active, tabs, side } = useStore();
+  const { profiles, active, tabs, side, mobile } = useStore();
   const [text, setText] = useState('');
   const [at, setAt] = useState(0);
   const tab = tabs.find((item) => item.id === active);
@@ -24,9 +34,21 @@ export function Palette() {
         { name: t('usage'), run: () => openDialog({ kind: 'usage', tab: id }) },
         { name: t('deepLook'), run: () => openDialog({ kind: 'deepLook', tab: id }) },
         { name: t('serverDetails'), run: () => openDialog({ kind: 'server', tab: id }) },
-        { name: t('newFolder'), run: () => create(id, side, 'folder') },
+        {
+          name: t('newFolder'),
+          run: () => {
+            const bank = bankOf(tab, side);
+            create(bank.tab.id, bank.side, 'folder');
+          },
+        },
         { name: t('newFile'), run: () => create(id, 'remote', 'file') },
         { name: t('refresh'), run: () => refresh(id) },
+        { name: t('openTrash'), run: () => void openTrash(id) },
+        { name: t('duplicateThis'), run: () => void duplicateTab(id) },
+        { name: t('closePage'), run: () => closeTab(id) },
+        ...(mobile || tab.across
+          ? []
+          : [{ name: t(tab.live ? 'liveStop' : 'live'), run: () => void toggleLive(id) }]),
         {
           name: t(tab.remote.hidden ? 'hideHidden' : 'showHidden'),
           run: () => {
@@ -42,9 +64,10 @@ export function Palette() {
     if (active !== 'home') list.push({ name: t('home'), run: () => set({ active: 'home' }) });
     for (const profile of profiles)
       list.push({ name: `${t('connect')}: ${label(profile)}`, run: () => void connect(profile) });
+    list.push({ name: t('shortcuts'), run: () => openDialog({ kind: 'shortcuts' }) });
     list.push({ name: t('settings'), run: () => openDialog({ kind: 'settings' }) });
     return list;
-  }, [tab, tabs, active, profiles, side, t]);
+  }, [tab, tabs, active, profiles, side, mobile, t]);
 
   const shown = actions.filter((action) => plain(action.name).includes(plain(text)));
   const run = (index: number) => {

@@ -640,6 +640,12 @@ async fn a_relay_that_fails_says_so() {
     let jobs = relay(&bench, &source, &target, json!([{ "path": "/not-there.bin", "kind": "file" }]), &dir).await;
     assert_eq!(jobs[0]["state"], "failed", "{}", jobs[0]);
     assert!(std::fs::read_dir(disk).unwrap().flatten().all(|item| item.metadata().unwrap().len() == 0));
+
+    // The same server open twice: a file is never copied onto itself.
+    bench.call("session.twin", json!({ "session": source, "as": "twin" })).await;
+    let items = json!([{ "path": "/backups/site-2025.zip", "kind": "file" }]);
+    let args = json!({ "session": "twin", "source": source, "way": "relay", "items": items, "into": "/backups" });
+    assert_eq!(bench.try_call("transfer.start", args).await.unwrap_err().code, "same_place");
 }
 
 #[tokio::test(flavor = "multi_thread")]

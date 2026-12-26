@@ -1,0 +1,58 @@
+.workspace {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  min-height: 0;
+  padding: 0 12px 12px;
+}
+
+.toolbar {
+  display: flex;
+  gap: 4px;
+  padding-bottom: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+
+  button {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex: none;
+    height: 32px;
+    padding: 0 11px;
+    border-radius: 8px;
+    color: var(--deep-ink-2);
+    white-space: nowrap;
+
+    &:hover {
+      background: var(--deep-2);
+      color: var(--deep-ink);
+    }
+
+    /* Something is being sent on its own: it shows, and it can be stopped. */
+    &[aria-pressed='true'] {
+      background: var(--stream);
+      color: #04222a;
+      font-weight: 650;
+
+      .icon {
+        animation: beat 1.6s ease-in-out infinite;
+      }
+    }
+  }
+}
+
+@keyframes beat {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.bank-switch {
+  display: none;
+}
+
+.banks {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px minmax(0, 1.15fr);
+  min-height: 0;
+}

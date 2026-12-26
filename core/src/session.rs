@@ -31,6 +31,7 @@ pub struct Session {
     pub slots: Arc<Semaphore>,
     pub pictures: Semaphore,
     capacity: AtomicUsize,
+    pub since: Instant,
     pub info: ServerInfo,
     pub home: String,
 }
@@ -76,6 +77,7 @@ impl Session {
             names,
             log,
             browse: Mutex::new((Some(remote), Instant::now())),
+            since: Instant::now(),
             idle: Lock::default(),
         });
         session.clone().stay_awake();

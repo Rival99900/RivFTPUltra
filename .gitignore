@@ -1,14 +1,39 @@
+# Built files
+/dist/
+/target/
 node_modules/
-dist/
-target/
-src-tauri/gen/
-test-results/
-playwright-report/
+*.exe
+*.msi
+*.dmg
+*.deb
+*.AppImage
+*.apk
+*.aab
+*.ipa
+
+# Made by Tauri. Only the Android project is kept, because it holds our own code.
+/src-tauri/gen/schemas/
+/src-tauri/gen/apple/
+
+# What each person tries on their own computer: captures, sample files, notes
+/local/
+/tests/**/results/
 *.log
 *.rivpart
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Keys, passwords and exported servers must never be committed
 .env
 .env.*
-# Personal keys and exported FileZilla sites must never be committed.
+*.key
 *.pem
 *.ppk
+*.jks
+*.keystore
+*.p12
+keystore.properties
 sitemanager.xml
+servers.json

@@ -1,0 +1,193 @@
+/*
+ * Two banks and a river. The deep water is the frame of the window: it runs under the top bar,
+ * between the two lists and around the transfers. The lists are the banks.
+ * The amber light is only used for one thing: what was hidden and is now visible.
+ */
+
+:root {
+  color-scheme: light;
+  --deep: #0b2e3a;
+  --deep-2: #154656;
+  --deep-ink: #e9f3f4;
+  --deep-ink-2: #a3c0c8;
+  --bank: #fbfdfd;
+  --bank-2: #edf3f4;
+  --ink: #10282f;
+  --ink-2: #546a71;
+  --line: #d5dfe2;
+  --water: #0b7791;
+  --water-ink: #ffffff;
+  --water-soft: #d8eef3;
+  --stream: #5cd0dc;
+  --lantern: #8a5600;
+  --lantern-soft: #ffedc4;
+  --flame: #ffb938;
+  --good: #1a7a4e;
+  --bad: #b3261e;
+  --bad-soft: #fbe6e3;
+  --code-word: #0b7791;
+  --code-text: #1a7a4e;
+  --code-number: #8a5600;
+  --code-name: #6a3fa0;
+  --title: 'Bricolage Grotesque Variable', 'Segoe UI', sans-serif;
+  --text: 'Hanken Grotesk Variable', 'Segoe UI', sans-serif;
+  font: 450 14px/1.45 var(--text);
+  color: var(--ink);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --deep: #05171d;
+  --deep-2: #0f3340;
+  --bank: #10252c;
+  --bank-2: #18323b;
+  --ink: #e6eff0;
+  --ink-2: #9bb1b7;
+  --line: #264049;
+  --water: #55c4d4;
+  --water-ink: #04222a;
+  --water-soft: #1a4450;
+  --lantern: #ffca6b;
+  --lantern-soft: #40351a;
+  --good: #6fd0a0;
+  --bad: #ff9d92;
+  --bad-soft: #43211f;
+  --code-word: #6fd3e0;
+  --code-text: #86d8ab;
+  --code-number: #ffca6b;
+  --code-name: #cbaaf0;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme='auto'] {
+    color-scheme: dark;
+    --deep: #05171d;
+    --deep-2: #0f3340;
+    --bank: #10252c;
+    --bank-2: #18323b;
+    --ink: #e6eff0;
+    --ink-2: #9bb1b7;
+    --line: #264049;
+    --water: #55c4d4;
+    --water-ink: #04222a;
+    --water-soft: #1a4450;
+    --lantern: #ffca6b;
+    --lantern-soft: #40351a;
+    --good: #6fd0a0;
+    --bad: #ff9d92;
+    --bad-soft: #43211f;
+    --code-word: #6fd3e0;
+    --code-text: #86d8ab;
+    --code-number: #ffca6b;
+    --code-name: #cbaaf0;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--deep);
+  overflow: hidden;
+  user-select: none;
+}
+
+#root {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+dl {
+  margin: 0;
+  padding: 0;
+}
+
+h1,
+h2,
+h3,
+.brand {
+  font-family: var(--title);
+  font-weight: 650;
+  line-height: 1.15;
+}
+
+h1 {
+  font-size: 32px;
+  letter-spacing: -0.02em;
+}
+
+h2 {
+  font-size: 18px;
+}
+
+h3 {
+  font-size: 15px;
+}
+
+ul {
+  list-style: none;
+}
+
+code,
+pre {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 12.5px;
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+
+pre {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.icon {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cut {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.space {
+  flex: 1;
+}
+
+.hint {
+  color: var(--ink-2);
+  font-size: 13px;
+
+  &.bad {
+    color: var(--bad);
+  }
+}
+
+.lit {
+  color: var(--lantern);
+}
+
+.where {
+  color: var(--ink-2);
+  user-select: text;
+}

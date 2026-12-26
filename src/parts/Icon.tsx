@@ -19,6 +19,17 @@ const shapes = {
   pause: 'M7.500 5v10M12.500 5v10',
   play: 'M7 4.800v10.400l8-5.200z',
   tools: 'M4 5h12M4 10h8M4 15h5M15 12v5M12.500 14.500h5',
+  star: 'm10 3.300 2 4.300 4.700.600-3.500 3.200.900 4.700L10 13.800l-4.100 2.300.900-4.700-3.500-3.200 4.700-.600z',
+  gallery:
+    'M3.500 3.500h5.500v5.500H3.500zM11 3.500h5.500v5.500H11zM3.500 11h5.500v5.500H3.500zM11 11h5.500v5.500H11z',
+  list: 'M3.500 5.500h13M3.500 10h13M3.500 14.500h13',
+  dots: 'M10 4.800v.01M10 10v.01M10 15.200v.01',
+  live: 'M10 10v.01M6.800 13.200a4.500 4.500 0 0 1 0-6.400M13.200 6.800a4.500 4.500 0 0 1 0 6.400M4.300 15.700a8 8 0 0 1 0-11.400M15.700 4.300a8 8 0 0 1 0 11.400',
+  shield:
+    'M10 2.800 4 5v4.800c0 3.600 2.500 6.200 6 7.400 3.500-1.200 6-3.800 6-7.400V5zM7.300 10l2 2 3.500-4',
+  update: 'M10 3.500v8.500M6.500 8.500 10 12l3.500-3.500M4 16.500h12',
+  computer: 'M3 4.500h14v9H3zM7.500 16.500h5M10 13.500v3',
+  radar: 'M10 10l4.500-4.500M10 3a7 7 0 1 0 7 7M10 6.500a3.500 3.500 0 1 0 3.500 3.500',
   info: 'M10 9.200V14M10 6.400h.01M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0z',
   lantern:
     'M7 7.500h6l1.200 6.500H5.800zM6.800 16.500h6.400M8 7.500V6a2 2 0 0 1 4 0v1.500M10 2.500V4M10 10v1.800',
@@ -38,7 +49,7 @@ export type IconName = keyof typeof shapes;
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   return (
     <svg className="icon" width={size} height={size} viewBox="0 0 20 20" aria-hidden="true">
-      <path d={shapes[name]} />
+      <path d={shapes[name]} strokeWidth={name === 'dots' ? 2.6 : undefined} />
     </svg>
   );
 }
@@ -50,22 +61,22 @@ const families: Record<string, string> = {
   media: 'mp3 wav ogg flac mp4 mkv avi mov webm at9',
 };
 
-function family(name: string): string {
+export function family(name: string): string {
   const ext = name.toLowerCase().split('.').pop() ?? '';
   return Object.keys(families).find((key) => families[key].split(' ').includes(ext)) ?? 'plain';
 }
 
 /** A folder, a sheet with a colored corner, or a sheet with an arrow for links. */
-export function FileIcon({ entry }: { entry: Entry }) {
+export function FileIcon({ entry, size = 20 }: { entry: Entry; size?: number }) {
   if (entry.kind === 'dir')
     return (
-      <svg className="file-icon folder" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+      <svg className="file-icon folder" width={size} height={size} viewBox="0 0 20 20" aria-hidden="true">
         <path d="M2.500 5.500a1.500 1.500 0 0 1 1.500-1.500h3.600l1.900 2H16a1.500 1.500 0 0 1 1.500 1.500V15a1.500 1.500 0 0 1-1.500 1.500H4A1.500 1.500 0 0 1 2.500 15z" />
       </svg>
     );
   const type = entry.kind === 'link' ? 'link' : family(entry.name);
   return (
-    <svg className={`file-icon ${type}`} width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+    <svg className={`file-icon ${type}`} width={size} height={size} viewBox="0 0 20 20" aria-hidden="true">
       <path
         className="sheet"
         d="M5 2.500h6.500L16 7v9.500a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1z"
