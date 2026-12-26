@@ -82,8 +82,10 @@ pub struct Profile {
     pub host: String,
     pub port: u16,
     pub user: String,
-    /// Path of an SSH private key, empty to use a password.
+    /// Path of an SSH private key, `@agent` for the SSH agent, empty to use a password.
     pub key_file: String,
+    /// Another saved SSH server to go through, by its id.
+    pub jump: String,
     pub remote_dir: String,
     pub local_dir: String,
     /// How many files travel at the same time.
@@ -92,6 +94,10 @@ pub struct Profile {
     pub active: bool,
     pub save_password: bool,
     pub color: String,
+    /// For a website: its address, to open its files in the browser.
+    pub web_address: String,
+    /// Favorite folders on the server.
+    pub bookmarks: Vec<String>,
     pub last_used: i64,
 }
 
@@ -106,12 +112,15 @@ impl Default for Profile {
             port: 0,
             user: String::new(),
             key_file: String::new(),
+            jump: String::new(),
             remote_dir: String::new(),
             local_dir: String::new(),
             parallel: 3,
             active: false,
             save_password: true,
             color: String::new(),
+            web_address: String::new(),
+            bookmarks: Vec::new(),
             last_used: 0,
         }
     }
@@ -145,6 +154,10 @@ pub struct ServerInfo {
     pub can_resume: bool,
     pub can_chmod: bool,
     pub can_set_time: bool,
+    /// The server can copy a file by itself.
+    pub can_copy: bool,
+    /// The server can compute a SHA-256, to check a transfer without reading the file again.
+    pub can_hash: bool,
 }
 
 /// Joins a folder and a name without doubling the slash.

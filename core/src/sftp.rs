@@ -11,7 +11,7 @@ use russh::client::{self, AuthResult, Handle, KeyboardInteractiveAuthResponse};
 use russh::keys::{HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate, load_secret_key};
 use russh_sftp::client::RawSftpSession;
 use russh_sftp::client::error::Error as SftpError;
-use russh_sftp::protocol::{FileAttributes, FileType, OpenFlags, StatusCode};
+use russh_sftp::protocol::{FileAttributes, FileType, OpenFlags, Packet, StatusCode};
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
@@ -44,6 +44,9 @@ impl client::Handler for Keys {
 
 pub struct Sftp {
     ssh: Handle<Keys>,
+    /// The server in between, kept connected as long as this one.
+    _jump: Option<Handle<Keys>>,
+    extensions: Vec<String>,
     sftp: RawSftpSession,
     pub info: ServerInfo,
     pub home: String,
@@ -87,53 +90,41 @@ fn ssh_error(error: &russh::Error) -> Error {
 }
 
 impl Sftp {
-    pub async fn connect(profile: &Profile, password: &str, trust: &Trust, names: NameBook, log: Log) -> Result<Self> {
-        let mut config = client::Config::default();
-        config.keepalive_interval = Some(Duration::from_secs(30));
-        config.nodelay = true;
-        let config = Arc::new(config);
-        let trusted = trust.get(&profile.address());
-        let seen = Arc::new(Mutex::new(Value::Null));
-        let handler = Keys { trusted: trusted.clone(), seen: seen.clone() };
-        log("info", &format!("SSH {}", profile.address()));
-        let connecting = client::connect(config, (profile.host.as_str(), profile.port()), handler);
-        let mut ssh = within(CONNECT, async {
-            connecting.await.map_err(|error| match error {
-                russh::Error::UnknownKey => {
-                    let code = if trusted.is_some() { "host_changed" } else { "host_unknown" };
-                    Error::new(code, "").with(seen.lock().unwrap().clone())
-                }
-                other => {
-                    let mut error = ssh_error(&other);
-                    if error.message.contains("lookup") {
-                        error.code = "bad_host";
-                    }
-                    error
-                }
-            })
-        })
-        .await?;
-        authenticate(&mut ssh, profile, password).await?;
-        log("info", "SSH login accepted");
+    pub async fn connect(
+        profile: &Profile,
+        password: &str,
+        trust: &Trust,
+        names: NameBook,
+        log: Log,
+        jump: Option<&(Profile, String)>,
+    ) -> Result<Self> {
+        let through = match jump {
+            Some((gate, secret)) => Some(open_ssh(gate, secret, trust, &log, None).await?.0),
+            None => None,
+        };
+        let (ssh, key_type) = open_ssh(profile, password, trust, &log, through.as_ref()).await?;
 
         let channel = ssh.channel_open_session().await.map_err(|error| ssh_error(&error))?;
         channel.request_subsystem(true, "sftp").await.map_err(|_| Error::new("no_sftp", ""))?;
         let sftp = RawSftpSession::new(channel.into_stream());
         sftp.set_timeout(45);
-        sftp.init().await.map_err(|_| Error::new("no_sftp", ""))?;
+        let hello = sftp.init().await.map_err(|_| Error::new("no_sftp", ""))?;
+        let extensions: Vec<String> = hello.extensions.into_keys().collect();
         let home = sftp.realpath(".").await?;
         let home = home.files.first().map_or_else(|| "/".into(), |file| names.decode(file.filename.as_bytes()));
 
-        let key_type = seen.lock().unwrap()["keyType"].as_str().unwrap_or("").to_owned();
         let info = ServerInfo {
             protocol: "SFTP".into(),
             encryption: format!("SSH ({key_type})"),
             can_resume: true,
             can_chmod: true,
             can_set_time: true,
+            can_copy: extensions.iter().any(|name| name == "copy-data"),
+            can_hash: true,
+            features: extensions.clone(),
             ..Default::default()
         };
-        Ok(Self { ssh, sftp, info, home, names, log })
+        Ok(Self { ssh, _jump: through, extensions, sftp, info, home, names, log })
     }
 
     fn path(&self, path: &str) -> Result<Vec<u8>> {
@@ -229,6 +220,78 @@ impl Sftp {
         Ok(())
     }
 
+    pub async fn copy(&mut self, from: &str, to: &str) -> Result<()> {
+        if !self.info.can_copy {
+            return Err(Error::new("unsupported", ""));
+        }
+        self.note("copy", &format!("{from} -> {to}"));
+        let source = self.sftp.open(self.path(from)?, OpenFlags::READ, FileAttributes::empty()).await?.handle;
+        let flags = OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE;
+        let target = match self.sftp.open(self.path(to)?, flags, FileAttributes::empty()).await {
+            Ok(target) => target.handle,
+            Err(error) => {
+                let _ = self.sftp.close(source).await;
+                return Err(error.into());
+            }
+        };
+        // Handle, offset and length of the source (0 means everything), then handle and offset of the copy.
+        let mut data = Vec::new();
+        put(&mut data, source.as_bytes());
+        data.extend_from_slice(&[0; 16]);
+        put(&mut data, target.as_bytes());
+        data.extend_from_slice(&[0; 8]);
+        let done = self.sftp.extended("copy-data", data).await;
+        let _ = self.sftp.close(source).await;
+        self.sftp.close(target).await?;
+        match done? {
+            Packet::Status(status) if status.status_code != StatusCode::Ok => Err(SftpError::Status(status).into()),
+            _ => Ok(()),
+        }
+    }
+
+    pub async fn space(&mut self, dir: &str) -> Result<Option<(u64, Option<u64>)>> {
+        if !self.extensions.iter().any(|name| name == "statvfs@openssh.com") {
+            return Ok(None);
+        }
+        let mut data = Vec::new();
+        put(&mut data, &self.path(dir)?);
+        let Packet::ExtendedReply(reply) = self.sftp.extended("statvfs@openssh.com", data).await? else {
+            return Ok(None);
+        };
+        // Eleven numbers: block size, fragment size, blocks, free blocks, blocks free for everyone...
+        let numbers: Vec<u64> = reply.data.as_chunks::<8>().0.iter().map(|bytes| u64::from_be_bytes(*bytes)).collect();
+        let [_, unit, total, _, free, ..] = numbers[..] else { return Ok(None) };
+        Ok(Some((free * unit, Some(total * unit))))
+    }
+
+    /// SFTP has no checksum, but most SSH servers can run `sha256sum`.
+    pub async fn sha256(&mut self, path: &str) -> Result<Option<String>> {
+        let mut line = b"sha256sum -- '".to_vec();
+        for byte in self.path(path)? {
+            // A quote is closed, escaped, and opened again.
+            if byte == b'\'' { line.extend_from_slice(b"'\\''") } else { line.push(byte) }
+        }
+        line.push(b'\'');
+        let Ok(mut channel) = self.ssh.channel_open_session().await else { return Ok(None) };
+        if channel.exec(true, line).await.is_err() {
+            return Ok(None);
+        }
+        let mut out = Vec::new();
+        let answer = within(Duration::from_secs(300), async {
+            while let Some(message) = channel.wait().await {
+                if let russh::ChannelMsg::Data { data } = message {
+                    out.extend_from_slice(&data);
+                }
+            }
+            Ok(())
+        });
+        answer.await?;
+        // A name with special characters puts a backslash in front of the hash.
+        let text = String::from_utf8_lossy(&out).trim_start_matches('\\').to_owned();
+        let hash = text.split_whitespace().next().unwrap_or("").to_lowercase();
+        Ok((hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())).then_some(hash))
+    }
+
     pub async fn keep_alive(&mut self) -> Result<()> {
         if self.ssh.is_closed() { Err(Error::new("connection_lost", "")) } else { Ok(()) }
     }
@@ -263,7 +326,7 @@ impl Sftp {
                     (at, Ok(block)) => {
                         let count = block.data.len();
                         sink.write_all(&block.data).await?;
-                        progress.add(count as u64);
+                        progress.add(count as u64).await;
                         if count < BLOCK {
                             // A short block: restart right after it, the end of file will follow.
                             waiting = FuturesOrdered::new();
@@ -319,7 +382,7 @@ impl Sftp {
                         () = progress.cancel.cancelled() => return Err(Error::cancelled()),
                         done = pending => { done?; }
                     }
-                    progress.add(count as u64);
+                    progress.add(count as u64).await;
                 }
                 if filled < BLOCK {
                     return Ok(());
@@ -350,9 +413,91 @@ fn entry(name: String, attrs: &FileAttributes) -> Entry {
     entry
 }
 
+/// A length, then the bytes: the way SSH writes text.
+fn put(data: &mut Vec<u8>, bytes: &[u8]) {
+    data.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
+    data.extend_from_slice(bytes);
+}
+
+/// Connects and logs in, directly or through another server. Also returns the type of the key.
+async fn open_ssh(
+    profile: &Profile,
+    password: &str,
+    trust: &Trust,
+    log: &Log,
+    through: Option<&Handle<Keys>>,
+) -> Result<(Handle<Keys>, String)> {
+    let mut config = client::Config::default();
+    config.keepalive_interval = Some(Duration::from_secs(30));
+    config.nodelay = true;
+    let config = Arc::new(config);
+    let trusted = trust.get(&profile.address());
+    let seen = Arc::new(Mutex::new(Value::Null));
+    let handler = Keys { trusted: trusted.clone(), seen: seen.clone() };
+    log("info", &format!("SSH {}", profile.address()));
+    let mut ssh = within(CONNECT, async {
+        let connected = match through {
+            Some(gate) => {
+                let (host, port) = (profile.host.clone(), u32::from(profile.port()));
+                let tunnel = gate
+                    .channel_open_direct_tcpip(host, port, "127.0.0.1", 0)
+                    .await
+                    .map_err(|error| Error::new("jump_refused", error.to_string()))?;
+                client::connect_stream(config, tunnel.into_stream(), handler).await
+            }
+            None => client::connect(config, (profile.host.as_str(), profile.port()), handler).await,
+        };
+        connected.map_err(|error| match error {
+            russh::Error::UnknownKey => {
+                let code = if trusted.is_some() { "host_changed" } else { "host_unknown" };
+                let mut detail = seen.lock().unwrap().clone();
+                // With two servers in a row, the question must name the right one.
+                detail["address"] = profile.address().into();
+                Error::new(code, "").with(detail)
+            }
+            other => {
+                let mut error = ssh_error(&other);
+                if error.message.contains("lookup") {
+                    error.code = "bad_host";
+                }
+                error
+            }
+        })
+    })
+    .await?;
+    authenticate(&mut ssh, profile, password).await?;
+    log("info", "SSH login accepted");
+    let key_type = seen.lock().unwrap()["keyType"].as_str().unwrap_or("").to_owned();
+    Ok((ssh, key_type))
+}
+
+/// Tries every key of the SSH agent: the one of the system, or Pageant on Windows.
+async fn ask_agent(ssh: &mut Handle<Keys>, user: &str) -> Result<()> {
+    use russh::keys::agent::{AgentIdentity, client::AgentClient};
+    let none = |error: russh::keys::Error| Error::new("no_agent", error.to_string());
+    #[cfg(unix)]
+    let mut agent = AgentClient::connect_env().await.map_err(none)?.dynamic();
+    #[cfg(windows)]
+    let mut agent = match AgentClient::connect_named_pipe(r"\\.\pipe\openssh-ssh-agent").await {
+        Ok(agent) => agent.dynamic(),
+        Err(_) => AgentClient::connect_pageant().await.map_err(none)?.dynamic(),
+    };
+    let hash = ssh.best_supported_rsa_hash().await.map_err(|error| ssh_error(&error))?.flatten();
+    for identity in agent.request_identities().await.map_err(none)? {
+        let AgentIdentity::PublicKey { key, .. } = identity else { continue };
+        if let Ok(AuthResult::Success) = ssh.authenticate_publickey_with(user, key, hash, &mut agent).await {
+            return Ok(());
+        }
+    }
+    Err(Error::new("key_refused", ""))
+}
+
 async fn authenticate(ssh: &mut Handle<Keys>, profile: &Profile, password: &str) -> Result<()> {
     let user = profile.user.as_str();
     let fail = |error: russh::Error| ssh_error(&error);
+    if profile.key_file == "@agent" {
+        return ask_agent(ssh, user).await;
+    }
     if !profile.key_file.is_empty() {
         let secret = (!password.is_empty()).then_some(password);
         let key = load_secret_key(Path::new(&profile.key_file), secret).map_err(|error| {

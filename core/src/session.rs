@@ -21,23 +21,33 @@ pub struct Session {
     pub profile: Profile,
     password: String,
     allow_plain: bool,
+    /// The server to go through, with its password.
+    jump: Option<(Profile, String)>,
     trust: Trust,
     names: NameBook,
     log: Log,
     browse: Mutex<(Option<Remote>, Instant)>,
     idle: Lock<Vec<Remote>>,
     pub slots: Arc<Semaphore>,
+    pub pictures: Semaphore,
     capacity: AtomicUsize,
     pub info: ServerInfo,
     pub home: String,
 }
 
 impl Session {
+    /// Opens the same server once more, without asking for the password again.
+    pub async fn twin(&self, id: String, events: Events) -> Result<Arc<Self>> {
+        let (profile, password, jump) = (self.profile.clone(), self.password.clone(), self.jump.clone());
+        Self::open(id, profile, password, self.allow_plain, jump, self.trust.clone(), events).await
+    }
+
     pub async fn open(
         id: String,
         profile: Profile,
         password: String,
         allow_plain: bool,
+        jump: Option<(Profile, String)>,
         trust: Trust,
         events: Events,
     ) -> Result<Arc<Self>> {
@@ -48,16 +58,20 @@ impl Session {
                 events("log", json!({ "session": id, "way": way, "text": text, "at": crate::time::now() }))
             })
         };
-        let remote = Remote::connect(&profile, &password, &trust, names.clone(), log.clone(), allow_plain).await?;
+        let remote =
+            Remote::connect(&profile, &password, &trust, names.clone(), log.clone(), allow_plain, jump.as_ref())
+                .await?;
         let session = Arc::new(Self {
             id,
             home: remote.home(),
             info: remote.info().clone(),
             capacity: AtomicUsize::new(profile.parallel.clamp(1, 10)),
+            pictures: Semaphore::new(2),
             slots: Arc::new(Semaphore::new(profile.parallel.clamp(1, 10))),
             profile,
             password,
             allow_plain,
+            jump,
             trust,
             names,
             log,
@@ -90,7 +104,8 @@ impl Session {
 
     async fn dial(&self) -> Result<Remote> {
         let (names, log) = (self.names.clone(), self.log.clone());
-        Remote::connect(&self.profile, &self.password, &self.trust, names, log, self.allow_plain).await
+        Remote::connect(&self.profile, &self.password, &self.trust, names, log, self.allow_plain, self.jump.as_ref())
+            .await
     }
 
     /// Runs some work on the browsing connection, after making sure it is still alive.

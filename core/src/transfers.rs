@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use tokio::fs;
 use tokio::io::AsyncSeekExt;
 use tokio::sync::oneshot;
@@ -16,7 +17,7 @@ use crate::api::Events;
 use crate::error::{Error, Result};
 use crate::local::{free_name, safe_name, set_modified};
 use crate::model::{Entry, Kind, base_name, join, parent};
-use crate::remote::{Progress, Remote};
+use crate::remote::{Progress, Remote, Throttle};
 use crate::session::{Session, walk};
 
 const TRIES: u32 = 4;
@@ -28,6 +29,8 @@ const PART: &str = ".rivpart";
 pub enum Way {
     Download,
     Upload,
+    /// From one server to another, through the memory of this computer.
+    Relay,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -63,6 +66,8 @@ pub enum Choice {
 pub struct Info {
     pub id: u64,
     pub session: String,
+    /// The server the file comes from, for a relay. `local` is then its path there.
+    pub from: Option<String>,
     pub way: Way,
     pub name: String,
     pub local: PathBuf,
@@ -74,6 +79,8 @@ pub struct Info {
     pub error: Option<Error>,
     pub tries: u32,
     pub mtime: Option<i64>,
+    /// The server gave the same SHA-256 as the source.
+    pub verified: bool,
     /// The file already at the destination.
     pub existing: Option<Entry>,
 }
@@ -88,11 +95,16 @@ struct Job {
     /// check, a retry could glue the end of the new file to the start of an old one.
     begun: AtomicBool,
     session: Arc<Session>,
+    source: Option<Arc<Session>>,
 }
 
 impl Job {
     fn info(&self) -> Info {
         self.info.lock().unwrap().clone()
+    }
+
+    fn touches(&self, session: &str) -> bool {
+        self.session.id == session || self.source.as_ref().is_some_and(|source| source.id == session)
     }
 
     fn state(&self) -> State {
@@ -113,16 +125,47 @@ pub struct Item {
     pub into: Option<String>,
 }
 
+/// Where a file comes from and where it goes.
+struct Trip {
+    way: Way,
+    local: PathBuf,
+    remote: String,
+    size: u64,
+    mtime: Option<i64>,
+    existing: Option<Entry>,
+}
+
+/// The two ends of a transfer.
+#[derive(Clone)]
+pub struct Ends {
+    pub session: Arc<Session>,
+    pub source: Option<Arc<Session>>,
+}
+
 pub struct Transfers {
     jobs: Mutex<BTreeMap<u64, Arc<Job>>>,
     next: AtomicU64,
     changed: Mutex<HashSet<u64>>,
     events: Events,
+    pub throttle: Arc<Throttle>,
+    /// Compare the content after each transfer, when the server can.
+    pub verify: AtomicBool,
 }
 
 impl Transfers {
     pub fn new(events: Events) -> Arc<Self> {
-        Arc::new(Self { jobs: Mutex::default(), next: AtomicU64::new(1), changed: Mutex::default(), events })
+        Arc::new(Self {
+            jobs: Mutex::default(),
+            next: AtomicU64::new(1),
+            changed: Mutex::default(),
+            events,
+            throttle: Arc::default(),
+            verify: AtomicBool::new(false),
+        })
+    }
+
+    fn progress(&self) -> Progress {
+        Progress { throttle: self.throttle.clone(), ..Default::default() }
     }
 
     /// Tells the interface what moved, four times per second at most.
@@ -214,7 +257,7 @@ impl Transfers {
 
     pub fn stop_session(self: &Arc<Self>, session: &str) {
         let jobs = self.jobs.lock().unwrap();
-        let ids: Vec<u64> = jobs.iter().filter(|(_, job)| job.session.id == session).map(|(id, _)| *id).collect();
+        let ids: Vec<u64> = jobs.iter().filter(|(_, job)| job.touches(session)).map(|(id, _)| *id).collect();
         drop(jobs);
         self.stop(&ids, State::Cancelled);
     }
@@ -223,7 +266,7 @@ impl Transfers {
     pub fn resume(self: &Arc<Self>, ids: &[u64]) {
         for job in self.find(ids) {
             if matches!(job.state(), State::Paused | State::Failed | State::Cancelled) {
-                *job.progress.lock().unwrap() = Progress::default();
+                *job.progress.lock().unwrap() = self.progress();
                 self.set(&job, State::Waiting, None);
                 let choice = if job.decided.load(Ordering::Relaxed) { Choice::Replace } else { Choice::Ask };
                 tokio::spawn(self.clone().work(job, choice));
@@ -242,168 +285,61 @@ impl Transfers {
 
     pub async fn start(
         self: &Arc<Self>,
-        session: Arc<Session>,
+        ends: Ends,
         way: Way,
         items: Vec<Item>,
         into: String,
         choice: Choice,
     ) -> Result<usize> {
-        let mut remote = session.borrow().await?;
-        let result = match way {
-            Way::Download => self.plan_downloads(&session, &mut remote, items, PathBuf::from(into), choice).await,
-            Way::Upload => self.plan_uploads(&session, &mut remote, items, into, choice).await,
+        let mut remote = ends.session.borrow().await?;
+        let trips = match (way, &ends.source) {
+            (Way::Download, _) => plan_downloads(&mut remote, items, PathBuf::from(into)).await,
+            (Way::Upload, _) => plan_uploads(&mut remote, items, into).await,
+            (Way::Relay, Some(source)) => {
+                let mut from = source.borrow().await?;
+                let trips = plan_relays(&mut from, &mut remote, items, into).await;
+                source.give_back(from);
+                trips
+            }
+            (Way::Relay, None) => Err(Error::new("bad_request", "source")),
         };
-        session.give_back(remote);
-        result
-    }
-
-    async fn plan_downloads(
-        self: &Arc<Self>,
-        session: &Arc<Session>,
-        remote: &mut Remote,
-        items: Vec<Item>,
-        into: PathBuf,
-        choice: Choice,
-    ) -> Result<usize> {
-        let mut count = 0;
-        for item in items {
-            let into = item.into.as_ref().map_or_else(|| into.clone(), PathBuf::from);
-            let name = safe_name(base_name(&item.path), cfg!(windows));
-            let kind = match item.kind {
-                Kind::Link => remote.stat(&item.path).await?.map_or(Kind::File, |entry| entry.kind),
-                kind => kind,
-            };
-            if kind != Kind::Dir {
-                fs::create_dir_all(&into).await?;
-                self.add(session, Way::Download, into.join(name), item.path, item.size, item.mtime, choice).await;
-                count += 1;
-                continue;
-            }
-            let root = into.join(&name);
-            let mut found = Vec::new();
-            walk(remote, &item.path, &Progress::default(), |dir, entries| {
-                let inside = dir[item.path.len().min(dir.len())..].split('/').filter(|part| !part.is_empty());
-                let here = inside.fold(root.clone(), |path, part| path.join(safe_name(part, cfg!(windows))));
-                found.push((here, dir.to_owned(), entries.to_vec()));
-                true
-            })
-            .await?;
-            for (here, dir, entries) in found {
-                fs::create_dir_all(&here).await?;
-                for entry in entries.into_iter().filter(|entry| entry.kind == Kind::File) {
-                    let local = here.join(safe_name(&entry.name, cfg!(windows)));
-                    let path = join(&dir, &entry.name);
-                    self.add(session, Way::Download, local, path, entry.size, entry.mtime, choice).await;
-                    count += 1;
-                }
-            }
+        ends.session.give_back(remote);
+        let trips = trips?;
+        let count = trips.len();
+        for trip in trips {
+            self.launch(&ends, trip, choice);
         }
         Ok(count)
     }
 
-    async fn plan_uploads(
-        self: &Arc<Self>,
-        session: &Arc<Session>,
-        remote: &mut Remote,
-        items: Vec<Item>,
-        into: String,
-        choice: Choice,
-    ) -> Result<usize> {
-        let mut files: Vec<(PathBuf, String)> = Vec::new();
-        let mut folders: Vec<String> = Vec::new();
-        for item in items {
-            let into = item.into.clone().unwrap_or_else(|| into.clone());
-            if into != "/" && item.into.is_some() && !folders.contains(&into) {
-                folders.push(into.clone());
-            }
-            let mut todo = vec![(PathBuf::from(&item.path), into)];
-            while let Some((path, into)) = todo.pop() {
-                let info = fs::metadata(&path).await?;
-                let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-                let target = join(&into, &name);
-                if info.is_dir() {
-                    folders.push(target.clone());
-                    let mut inside = fs::read_dir(&path).await?;
-                    while let Some(child) = inside.next_entry().await? {
-                        // Links are not followed, they could loop.
-                        if !child.file_type().await?.is_symlink() {
-                            todo.push((child.path(), target.clone()));
-                        }
-                    }
-                } else {
-                    files.push((path, target));
-                }
-            }
-        }
-        // Only the folders that already exist can hold a file with the same name.
-        let mut present: HashMap<String, HashMap<String, Entry>> = HashMap::new();
-        for folder in folders {
-            make_dirs(remote, &folder, &mut present).await?;
-        }
-        let count = files.len();
-        for (local, target) in files {
-            let folder = parent(&target).to_owned();
-            look_in(remote, &folder, &mut present).await?;
-            let info = fs::metadata(&local).await?;
-            let existing = present.get(&folder).and_then(|names| names.get(base_name(&target))).cloned();
-            let mtime = crate::local::modified(&info);
-            self.launch(session, Way::Upload, local, target, info.len(), mtime, existing, choice);
-        }
-        Ok(count)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    async fn add(
-        self: &Arc<Self>,
-        session: &Arc<Session>,
-        way: Way,
-        local: PathBuf,
-        remote: String,
-        size: u64,
-        mtime: Option<i64>,
-        choice: Choice,
-    ) {
-        let existing = fs::metadata(&local).await.ok();
-        let existing = existing.map(|info| crate::local::describe(base_name(&remote).to_owned(), &local, &info));
-        self.launch(session, way, local, remote, size, mtime, existing, choice);
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn launch(
-        self: &Arc<Self>,
-        session: &Arc<Session>,
-        way: Way,
-        local: PathBuf,
-        remote: String,
-        size: u64,
-        mtime: Option<i64>,
-        existing: Option<Entry>,
-        choice: Choice,
-    ) {
+    fn launch(self: &Arc<Self>, ends: &Ends, trip: Trip, choice: Choice) {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let info = Info {
             id,
-            session: session.id.clone(),
-            way,
-            name: base_name(&remote).to_owned(),
-            local,
-            remote,
-            size,
+            session: ends.session.id.clone(),
+            from: ends.source.as_ref().map(|source| source.id.clone()),
+            way: trip.way,
+            name: base_name(&trip.remote).to_owned(),
+            local: trip.local,
+            remote: trip.remote,
+            size: trip.size,
             done: 0,
             speed: 0,
             state: State::Waiting,
             error: None,
             tries: 0,
-            mtime,
-            existing,
+            mtime: trip.mtime,
+            verified: false,
+            existing: trip.existing,
         };
         let job = Arc::new(Job {
             info: Mutex::new(info),
-            progress: Mutex::default(),
+            progress: Mutex::new(self.progress()),
             answer: Mutex::default(),
             decided: AtomicBool::new(false),
             begun: AtomicBool::new(false),
-            session: session.clone(),
+            session: ends.session.clone(),
+            source: ends.source.clone(),
         });
         self.jobs.lock().unwrap().insert(id, job.clone());
         self.touch(&job);
@@ -508,7 +444,7 @@ impl Transfers {
                         let name = info.local.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                         free_name(&name, |name| folder.join(name).exists())
                     }
-                    Way::Upload => {
+                    Way::Upload | Way::Relay => {
                         if let Ok(entries) = job.session.list(parent(&info.remote)).await {
                             taken.extend(entries.into_iter().map(|entry| entry.name));
                         }
@@ -518,7 +454,7 @@ impl Transfers {
                 let mut slot = job.info.lock().unwrap();
                 match info.way {
                     Way::Download => slot.local = info.local.with_file_name(&name),
-                    Way::Upload => slot.remote = join(parent(&info.remote), &name),
+                    Way::Upload | Way::Relay => slot.remote = join(parent(&info.remote), &name),
                 }
                 slot.name = name;
                 slot.existing = None;
@@ -534,9 +470,22 @@ impl Transfers {
         let progress = job.progress.lock().unwrap().clone();
         progress.done.store(0, Ordering::Relaxed);
         let resume = job.begun.load(Ordering::Relaxed) && remote.info().can_resume;
-        let result = match info.way {
-            Way::Download => download(&mut remote, &info, &progress, resume, job).await,
-            Way::Upload => upload(&mut remote, &info, &progress, resume, job).await,
+        let verify = self.verify.load(Ordering::Relaxed);
+        let result = match (info.way, &job.source) {
+            (Way::Download, _) => download(&mut remote, &info, &progress, resume, verify, job).await,
+            (Way::Upload, _) => upload(&mut remote, &info, &progress, resume, verify, job).await,
+            (Way::Relay, Some(source)) => {
+                let mut from = source.borrow().await?;
+                let done = relay(&mut from, &mut remote, &info, &progress, resume, verify, job).await;
+                // After an error, nobody knows on which side a file was left open.
+                if done.is_ok() {
+                    source.give_back(from);
+                } else {
+                    return done;
+                }
+                done
+            }
+            (Way::Relay, None) => Err(Error::new("bad_request", "source")),
         };
         if progress.done.load(Ordering::Relaxed) > 0 {
             job.begun.store(true, Ordering::Relaxed);
@@ -556,7 +505,14 @@ fn part_of(local: &Path) -> PathBuf {
     part.into()
 }
 
-async fn download(remote: &mut Remote, info: &Info, progress: &Progress, resume: bool, job: &Job) -> Result<()> {
+async fn download(
+    remote: &mut Remote,
+    info: &Info,
+    progress: &Progress,
+    resume: bool,
+    verify: bool,
+    job: &Job,
+) -> Result<()> {
     let mut size = info.size;
     if let Some(entry) = remote.stat(&info.remote).await?.filter(|entry| entry.size > 0) {
         size = entry.size;
@@ -590,13 +546,23 @@ async fn download(remote: &mut Remote, info: &Info, progress: &Progress, resume:
         return Err(Error::new("size_mismatch", format!("{got} / {size}")));
     }
     job.info.lock().unwrap().size = got;
+    if verify {
+        same_content(sha256(part.clone()).await?, remote.sha256(&info.remote).await?, job)?;
+    }
     if let Some(at) = info.mtime {
         set_modified(&part, at).ok();
     }
     Ok(fs::rename(&part, &info.local).await?)
 }
 
-async fn upload(remote: &mut Remote, info: &Info, progress: &Progress, resume: bool, job: &Job) -> Result<()> {
+async fn upload(
+    remote: &mut Remote,
+    info: &Info,
+    progress: &Progress,
+    resume: bool,
+    verify: bool,
+    job: &Job,
+) -> Result<()> {
     let mut file = fs::File::open(&info.local).await?;
     let size = file.metadata().await?.len();
     job.info.lock().unwrap().size = size;
@@ -614,6 +580,50 @@ async fn upload(remote: &mut Remote, info: &Info, progress: &Progress, resume: b
             other => other?,
         }
     }
+    arrived(remote, info, size).await?;
+    if verify {
+        same_content(sha256(info.local.clone()).await?, remote.sha256(&info.remote).await?, job)?;
+    }
+    Ok(())
+}
+
+/// One server gives, the other takes, and the file never touches the disk of this computer.
+async fn relay(
+    from: &mut Remote,
+    to: &mut Remote,
+    info: &Info,
+    progress: &Progress,
+    resume: bool,
+    verify: bool,
+    job: &Job,
+) -> Result<()> {
+    let source = info.local.to_string_lossy().into_owned();
+    let size = from.stat(&source).await?.map_or(info.size, |entry| entry.size.max(info.size));
+    job.info.lock().unwrap().size = size;
+    let resume = resume && from.info().can_resume;
+    let have = if resume { to.stat(&info.remote).await?.map_or(0, |entry| entry.size) } else { 0 };
+    let offset = if have <= size { have } else { 0 };
+    progress.done.store(offset, Ordering::Relaxed);
+    if offset < size || offset == 0 {
+        let (mut enter, mut exit) = tokio::io::duplex(1 << 20);
+        // Only what the second server received counts.
+        let quiet = Progress { cancel: progress.cancel.clone(), ..Default::default() };
+        let give = async {
+            from.download(&source, offset, &mut enter, &quiet).await?;
+            drop(enter);
+            Ok(())
+        };
+        tokio::try_join!(give, to.upload(&info.remote, offset, &mut exit, progress))?;
+    }
+    arrived(to, info, size).await?;
+    if verify && let Some(hash) = from.sha256(&source).await? {
+        same_content(hash, to.sha256(&info.remote).await?, job)?;
+    }
+    Ok(())
+}
+
+/// Checks the size of what was sent, and gives it the date of the original.
+async fn arrived(remote: &mut Remote, info: &Info, size: u64) -> Result<()> {
     if let Some(sent) = remote.stat(&info.remote).await?
         && sent.size != size
         && sent.size > 0
@@ -630,39 +640,175 @@ async fn upload(remote: &mut Remote, info: &Info, progress: &Progress, resume: b
     Ok(())
 }
 
-async fn look_in(
-    remote: &mut Remote,
-    dir: &str,
-    present: &mut HashMap<String, HashMap<String, Entry>>,
-) -> Result<bool> {
-    if present.contains_key(dir) {
-        return Ok(true);
-    }
-    match remote.list(dir).await {
-        Ok(entries) => {
-            let names = entries.into_iter().map(|entry| (entry.name.clone(), entry)).collect();
-            present.insert(dir.to_owned(), names);
-            Ok(true)
+fn same_content(here: String, there: Option<String>, job: &Job) -> Result<()> {
+    match there {
+        Some(there) if there != here => Err(Error::new("content_mismatch", format!("{here} / {there}"))),
+        Some(_) => {
+            job.info.lock().unwrap().verified = true;
+            Ok(())
         }
-        Err(error) if error.is_connection() => Err(error),
-        Err(_) => Ok(false),
+        None => Ok(()),
     }
 }
 
-async fn make_dirs(
-    remote: &mut Remote,
-    dir: &str,
-    present: &mut HashMap<String, HashMap<String, Entry>>,
-) -> Result<()> {
-    let mut missing = Vec::new();
-    let mut at = dir.to_owned();
-    while at != "/" && !look_in(remote, &at, present).await? {
-        missing.push(at.clone());
-        at = parent(&at).to_owned();
+async fn sha256(path: PathBuf) -> Result<String> {
+    let hash = tokio::task::spawn_blocking(move || {
+        let mut hasher = Sha256::new();
+        std::io::copy(&mut std::fs::File::open(path)?, &mut hasher)?;
+        Ok::<_, Error>(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
+    });
+    hash.await.map_err(|error| Error::new("system", error.to_string()))?
+}
+
+async fn plan_downloads(remote: &mut Remote, items: Vec<Item>, into: PathBuf) -> Result<Vec<Trip>> {
+    let mut trips = Vec::new();
+    let mut add = |local: PathBuf, remote: String, size: u64, mtime: Option<i64>| {
+        let existing = std::fs::metadata(&local).ok();
+        let existing = existing.map(|info| crate::local::describe(base_name(&remote).to_owned(), &local, &info));
+        trips.push(Trip { way: Way::Download, local, remote, size, mtime, existing });
+    };
+    for item in items {
+        let into = item.into.as_ref().map_or_else(|| into.clone(), PathBuf::from);
+        let name = safe_name(base_name(&item.path), cfg!(windows));
+        if !is_dir(remote, &item).await? {
+            fs::create_dir_all(&into).await?;
+            add(into.join(name), item.path, item.size, item.mtime);
+            continue;
+        }
+        let root = into.join(&name);
+        for (inside, dir, entries) in tree(remote, &item.path).await? {
+            let parts = inside.split('/').filter(|part| !part.is_empty());
+            let here = parts.fold(root.clone(), |path, part| path.join(safe_name(part, cfg!(windows))));
+            fs::create_dir_all(&here).await?;
+            for entry in entries.into_iter().filter(|entry| entry.kind == Kind::File) {
+                let local = here.join(safe_name(&entry.name, cfg!(windows)));
+                add(local, join(&dir, &entry.name), entry.size, entry.mtime);
+            }
+        }
     }
-    for dir in missing.into_iter().rev() {
-        remote.make_dir(&dir).await?;
-        present.insert(dir, HashMap::new());
+    Ok(trips)
+}
+
+/// A link may lead to a folder or to a file: only the server knows.
+async fn is_dir(remote: &mut Remote, item: &Item) -> Result<bool> {
+    Ok(match item.kind {
+        Kind::Link => remote.stat(&item.path).await?.is_some_and(|entry| entry.kind == Kind::Dir),
+        kind => kind == Kind::Dir,
+    })
+}
+
+/// Every folder under `root`: its path from the root, its full path, and what it holds.
+async fn tree(remote: &mut Remote, root: &str) -> Result<Vec<(String, String, Vec<Entry>)>> {
+    let mut found = Vec::new();
+    walk(remote, root, &Progress::default(), |dir, entries| {
+        found.push((dir[root.len().min(dir.len())..].to_owned(), dir.to_owned(), entries.to_vec()));
+        true
+    })
+    .await?;
+    Ok(found)
+}
+
+async fn plan_uploads(remote: &mut Remote, items: Vec<Item>, into: String) -> Result<Vec<Trip>> {
+    let mut files: Vec<(PathBuf, String)> = Vec::new();
+    let mut there = There::default();
+    for item in items {
+        let target = item.into.clone().unwrap_or_else(|| into.clone());
+        if item.into.is_some() {
+            there.make(remote, &target).await?;
+        }
+        let mut todo = vec![(PathBuf::from(&item.path), target)];
+        while let Some((path, into)) = todo.pop() {
+            let info = fs::metadata(&path).await?;
+            let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+            let target = join(&into, &name);
+            if !info.is_dir() {
+                files.push((path, target));
+                continue;
+            }
+            there.make(remote, &target).await?;
+            let mut inside = fs::read_dir(&path).await?;
+            while let Some(child) = inside.next_entry().await? {
+                // Links are not followed, they could loop.
+                if !child.file_type().await?.is_symlink() {
+                    todo.push((child.path(), target.clone()));
+                }
+            }
+        }
     }
-    Ok(())
+    let mut trips = Vec::with_capacity(files.len());
+    for (local, target) in files {
+        let info = fs::metadata(&local).await?;
+        let (size, mtime) = (info.len(), crate::local::modified(&info));
+        let existing = there.find(remote, &target).await?;
+        trips.push(Trip { way: Way::Upload, local, remote: target, size, mtime, existing });
+    }
+    Ok(trips)
+}
+
+async fn plan_relays(from: &mut Remote, to: &mut Remote, items: Vec<Item>, into: String) -> Result<Vec<Trip>> {
+    let mut there = There::default();
+    let mut trips = Vec::new();
+    for item in items {
+        let into = item.into.clone().unwrap_or_else(|| into.clone());
+        let target = join(&into, base_name(&item.path));
+        let mut files = Vec::new();
+        if is_dir(from, &item).await? {
+            for (inside, dir, entries) in tree(from, &item.path).await? {
+                let place =
+                    format!("{target}{}", if inside.is_empty() { "" } else { "/" }) + inside.trim_start_matches('/');
+                there.make(to, &place).await?;
+                for entry in entries.into_iter().filter(|entry| entry.kind == Kind::File) {
+                    files.push((join(&dir, &entry.name), join(&place, &entry.name), entry.size, entry.mtime));
+                }
+            }
+        } else {
+            files.push((item.path, target, item.size, item.mtime));
+        }
+        for (source, remote, size, mtime) in files {
+            let existing = there.find(to, &remote).await?;
+            trips.push(Trip { way: Way::Relay, local: source.into(), remote, size, mtime, existing });
+        }
+    }
+    Ok(trips)
+}
+
+/// What the destination already holds. Each folder is only listed once.
+#[derive(Default)]
+struct There(HashMap<String, HashMap<String, Entry>>);
+
+impl There {
+    /// False when the folder does not exist or cannot be read.
+    async fn look(&mut self, remote: &mut Remote, dir: &str) -> Result<bool> {
+        if self.0.contains_key(dir) {
+            return Ok(true);
+        }
+        match remote.list(dir).await {
+            Ok(entries) => {
+                let names = entries.into_iter().map(|entry| (entry.name.clone(), entry)).collect();
+                self.0.insert(dir.to_owned(), names);
+                Ok(true)
+            }
+            Err(error) if error.is_connection() => Err(error),
+            Err(_) => Ok(false),
+        }
+    }
+
+    async fn find(&mut self, remote: &mut Remote, path: &str) -> Result<Option<Entry>> {
+        self.look(remote, parent(path)).await?;
+        Ok(self.0.get(parent(path)).and_then(|names| names.get(base_name(path))).cloned())
+    }
+
+    async fn make(&mut self, remote: &mut Remote, dir: &str) -> Result<()> {
+        let mut missing = Vec::new();
+        let mut at = dir.to_owned();
+        while at != "/" && !self.look(remote, &at).await? {
+            missing.push(at.clone());
+            at = parent(&at).to_owned();
+        }
+        for dir in missing.into_iter().rev() {
+            remote.make_dir(&dir).await?;
+            self.0.insert(dir, HashMap::new());
+        }
+        Ok(())
+    }
 }

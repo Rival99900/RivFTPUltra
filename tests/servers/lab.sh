@@ -46,6 +46,8 @@ tree() {
   head -c 3000000 /dev/urandom > "$root/backups/site-2025.zip"
   head -c 700000 /dev/urandom > "$root/backups/2025/photos.tar"
   ln -s public_html "$root/www"
+  # Everything above is only read by the tests. Each one that writes has its own folder here.
+  mkdir "$root/work"
   # The tests check the files on disk without being root.
   chown -R "$LAB_USER:$LAB_USER" "$root"
   chmod -R a+rwX "$root"
@@ -74,7 +76,7 @@ chmod_enable=YES
 seccomp_sandbox=NO
 local_umask=000
 file_open_mode=0666
-max_per_ip=20
+max_per_ip=100
 CONF
 }
 
@@ -137,7 +139,7 @@ RequireValidShell off
 AllowOverwrite on
 AllowStoreRestart on
 AllowRetrieveRestart on
-MaxInstances 30
+MaxInstances 200
 WtmpLog off
 <Directory />
   HideFiles "(^\\.env$|^secret-)"
@@ -146,7 +148,7 @@ CONF
   launch proftpd "$PROFTPD" -n -c "$LAB/proftpd.conf"
 
   usermod -d "$LAB/pureftpd" "$LAB_USER"
-  launch pureftpd "$PUREFTPD" -S 127.0.0.1,2104 -l unix -A -E -c 30 -C 20 -p 41300:41399 -u 100 -U 000:000 -H \
+  launch pureftpd "$PUREFTPD" -S 127.0.0.1,2104 -l unix -A -E -c 200 -C 100 -p 41300:41399 -u 100 -U 000:000 -H \
     -g "$LAB/run/pureftpd-daemon"
 
   mkdir -p /run/sshd
@@ -163,7 +165,8 @@ AuthorizedKeysFile $LAB/authorized
 StrictModes no
 PasswordAuthentication yes
 UsePAM no
-MaxStartups 40
+MaxStartups 200
+MaxSessions 50
 Subsystem sftp internal-sftp -u 000 -d $LAB/sftp
 CONF
   launch sshd "$(command -v sshd)" -D -f "$LAB/sshd.conf"

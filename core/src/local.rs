@@ -94,8 +94,18 @@ pub fn set_modified(path: &Path, at: i64) -> Result<()> {
 }
 
 /// Files go to the recycle bin, never straight to oblivion.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn delete(paths: &[PathBuf]) -> Result<()> {
     trash::delete_all(paths).map_err(|error| Error::new("trash", error.to_string()))
+}
+
+/// Phones have no recycle bin: the interface says so before asking.
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub fn delete(paths: &[PathBuf]) -> Result<()> {
+    for path in paths {
+        if path.is_dir() && !path.is_symlink() { fs::remove_dir_all(path)? } else { fs::remove_file(path)? }
+    }
+    Ok(())
 }
 
 pub fn rename(from: &Path, to: &Path) -> Result<()> {

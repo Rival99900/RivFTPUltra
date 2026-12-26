@@ -9,15 +9,20 @@ pub mod listing;
 pub mod local;
 pub mod model;
 pub mod names;
+pub mod nearby;
 pub mod remote;
 pub mod reveal;
 pub mod session;
 pub mod sftp;
+pub mod sshconfig;
 pub mod store;
 pub mod time;
 pub mod tls;
 pub mod tools;
 pub mod transfers;
+pub mod trash_bin;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod watch;
 
 pub use api::App;
 pub use error::{Error, Result};

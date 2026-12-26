@@ -17,8 +17,8 @@ use crate::model::{Entry, Kind, Profile};
 use crate::remote::{Progress, Trust};
 use crate::session::Session;
 use crate::store::Store;
-use crate::transfers::{Choice, Item, State, Transfers, Way};
-use crate::{filezilla, local, reveal, tools};
+use crate::transfers::{Choice, Ends, Item, State, Transfers, Way};
+use crate::{filezilla, local, nearby, reveal, sshconfig, tools, trash_bin};
 
 /// Sends an event to the interface.
 pub type Events = Arc<dyn Fn(&str, Value) + Send + Sync>;
@@ -33,6 +33,9 @@ pub struct App {
     connecting: AsyncMutex<()>,
     transfers: Arc<Transfers>,
     tasks: Mutex<HashMap<String, Progress>>,
+    /// Folders sent as they change, and files open in another program.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    watches: Mutex<HashMap<String, crate::watch::Watch>>,
     events: Events,
 }
 
@@ -62,15 +65,19 @@ impl App {
         let trust = Trust(Arc::new(Mutex::new(store.trusted())));
         let transfers = Transfers::new(events.clone());
         transfers.report();
-        Arc::new(Self {
+        let app = Arc::new(Self {
             store,
             trust,
             sessions: Mutex::default(),
             connecting: AsyncMutex::default(),
             transfers,
             tasks: Mutex::default(),
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            watches: Mutex::default(),
             events,
-        })
+        });
+        app.apply(&app.store.settings());
+        app
     }
 
     /// Where the app keeps its files, unless `RIVFTP_DATA` says otherwise.
@@ -79,8 +86,20 @@ impl App {
             .map_or_else(|| dirs::config_dir().unwrap_or_else(local::home).join("RivFTPUltra"), PathBuf::from)
     }
 
+    /// The settings that change how the engine works.
+    fn apply(&self, settings: &Value) {
+        use std::sync::atomic::Ordering::Relaxed;
+        // The interface counts in megabytes per second.
+        let limit = settings["speedLimit"].as_f64().unwrap_or(0.0).max(0.0);
+        self.transfers.throttle.limit.store((limit * 1_048_576.0) as u64, Relaxed);
+        self.transfers.verify.store(settings["verify"].as_bool().unwrap_or(false), Relaxed);
+    }
+
     fn session(&self, args: &Value) -> Result<Arc<Session>> {
-        let id = text(args, "session")?;
+        self.session_by_id(text(args, "session")?)
+    }
+
+    fn session_by_id(&self, id: String) -> Result<Arc<Session>> {
         self.sessions.lock().unwrap().get(&id).cloned().ok_or_else(|| Error::new("no_session", id))
     }
 
@@ -98,9 +117,16 @@ impl App {
                 "transfers": self.transfers.list(),
                 "sessions": self.sessions.lock().unwrap().values().map(|s| s.describe()).collect::<Vec<_>>(),
                 "filezilla": filezilla::default_file(),
+                "sshConfig": sshconfig::default_file(),
                 "sshKeys": local::ssh_keys(),
+                "mobile": cfg!(any(target_os = "android", target_os = "ios")),
+                "platform": std::env::consts::OS,
             })),
-            "settings.save" => self.store.save_settings(&field(args, "settings")?).map(|()| Value::Null),
+            "settings.save" => {
+                let settings: Value = field(args, "settings")?;
+                self.apply(&settings);
+                self.store.save_settings(&settings).map(|()| Value::Null)
+            }
 
             // ---------------------------------------------------------- saved servers
             "profile.save" => {
@@ -117,12 +143,25 @@ impl App {
             }
             "profile.delete" => self.store.delete_profile(&text(args, "id")?).map(|()| Value::Null),
             "profile.importFilezilla" => self.import_filezilla(args),
+            "profile.importSsh" => self.import_ssh(args),
 
             // ---------------------------------------------------------- connections
             "session.open" => self.open(args).await,
+            // Another page on the same server, with a connection of its own.
+            "session.twin" => {
+                let like = self.session(args)?;
+                let id = text(args, "as")?;
+                let _one_at_a_time = self.connecting.lock().await;
+                let twin = like.twin(id.clone(), self.events.clone()).await?;
+                let described = twin.describe();
+                self.sessions.lock().unwrap().insert(id, twin);
+                Ok(described)
+            }
             "session.close" => {
                 let session = self.session(args)?;
                 self.transfers.stop_session(&session.id);
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                self.watches.lock().unwrap().retain(|id, _| !id.starts_with(&session.id));
                 self.sessions.lock().unwrap().remove(&session.id);
                 session.close().await;
                 Ok(Value::Null)
@@ -179,7 +218,41 @@ impl App {
                     .await
             }
 
+            "remote.copy" => {
+                let (from, to) = (text(args, "from")?, text(args, "to")?);
+                self.session(args)?.run(|remote| Box::pin(async move { remote.copy(&from, &to).await })).await?;
+                Ok(Value::Null)
+            }
+            "remote.space" => {
+                let path = text(args, "path")?;
+                let space =
+                    self.session(args)?.run(|remote| Box::pin(async move { remote.space(&path).await })).await?;
+                Ok(json!(space.map(|(free, total)| json!({ "free": free, "total": total }))))
+            }
+            "trash.put" => {
+                let (session, paths): (_, Vec<String>) = (self.session(args)?, field(args, "paths")?);
+                let home = session.home.clone();
+                let moved = session.run(|r| Box::pin(async move { trash_bin::put(r, &home, &paths).await })).await?;
+                Ok(json!(moved))
+            }
+            "trash.restore" => {
+                let items: Vec<trash_bin::Moved> = field(args, "items")?;
+                self.session(args)?
+                    .run(|remote| Box::pin(async move { trash_bin::restore(remote, &items).await }))
+                    .await?;
+                Ok(Value::Null)
+            }
+            "trash.folder" => Ok(json!(trash_bin::folder(&self.session(args)?.home))),
+
             // ---------------------------------------------------------- long jobs, with progress
+            "task.nearby" => {
+                let id = text(args, "task")?;
+                let progress = Progress::default();
+                self.tasks.lock().unwrap().insert(id.clone(), progress.clone());
+                let found = nearby::find(&progress, self.teller(&id)).await;
+                self.tasks.lock().unwrap().remove(&id);
+                Ok(json!(found?))
+            }
             "task.deepLook" | "task.search" | "task.usage" | "task.delete" | "task.compare" => {
                 self.task(name, args).await
             }
@@ -192,12 +265,14 @@ impl App {
 
             // ---------------------------------------------------------- transfers
             "transfer.start" => {
-                let session = self.session(args)?;
+                let source: Option<String> = field(args, "source")?;
+                let source = source.map(|id| self.session_by_id(id)).transpose()?;
+                let ends = Ends { session: self.session(args)?, source };
                 let way: Way = field(args, "way")?;
                 let items: Vec<Item> = field(args, "items")?;
                 let choice: Option<Choice> = field(args, "choice")?;
                 let into = text(args, "into")?;
-                Ok(json!(self.transfers.start(session, way, items, into, choice.unwrap_or_default()).await?))
+                Ok(json!(self.transfers.start(ends, way, items, into, choice.unwrap_or_default()).await?))
             }
             "transfer.answer" => {
                 self.transfers.answer(&field::<Vec<u64>>(args, "ids")?, field(args, "choice")?);
@@ -223,11 +298,30 @@ impl App {
             // ---------------------------------------------------------- viewing and editing
             "file.read" => self.read(args).await,
             "file.write" => self.write(args).await,
+            "file.versions" => {
+                let host = self.session(args)?.profile.host.clone();
+                Ok(json!(self.store.versions(&host, &text(args, "path")?)))
+            }
+            "file.picture" => self.picture(args).await,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            "file.editOutside" => self.edit_outside(args).await,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            "watch.start" => self.keep_sending(args),
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            "watch.stop" => {
+                self.watches.lock().unwrap().remove(&text(args, "id")?);
+                Ok(Value::Null)
+            }
 
             // ---------------------------------------------------------- this computer
             "local.list" => {
                 let path: PathBuf = field(args, "path")?;
                 blocking(move || local::list(&path)).await
+            }
+            "local.space" => {
+                let path: PathBuf = field(args, "path")?;
+                let space = blocking(move || Ok((fs4::available_space(&path)?, fs4::total_space(&path)?))).await?;
+                Ok(json!({ "free": space.0, "total": space.1 }))
             }
             "local.mkdir" => {
                 let path: PathBuf = field(args, "path")?;
@@ -241,6 +335,7 @@ impl App {
                 let paths: Vec<PathBuf> = field(args, "paths")?;
                 blocking(move || local::delete(&paths)).await.map(|()| Value::Null)
             }
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             "local.open" => {
                 let path: PathBuf = field(args, "path")?;
                 blocking(move || opener::open(path).map_err(|error| Error::new("system", error.to_string())))
@@ -272,6 +367,17 @@ impl App {
             }
         };
         let allow_plain: Option<bool> = field(args, "allowPlain")?;
+        let jump = if profile.jump.is_empty() {
+            None
+        } else {
+            let gate = self.store.profiles().into_iter().find(|saved| saved.id == profile.jump);
+            let gate = gate.ok_or_else(|| Error::new("jump_missing", ""))?;
+            let secret = self.store.password(&gate.id).unwrap_or_default();
+            if secret.is_empty() && gate.key_file.is_empty() {
+                return Err(Error::new("jump_password", gate.name));
+            }
+            Some((gate, secret))
+        };
         let id = text(args, "session")?;
         let _one_at_a_time = self.connecting.lock().await;
         let session = Session::open(
@@ -279,6 +385,7 @@ impl App {
             profile,
             password,
             allow_plain.unwrap_or(false),
+            jump,
             self.trust.clone(),
             self.events.clone(),
         )
@@ -314,6 +421,33 @@ impl App {
             }
         }
         Ok(json!({ "added": added, "withoutPassword": without_password, "profiles": self.store.profiles() }))
+    }
+
+    fn import_ssh(&self, args: &Value) -> Result<Value> {
+        let path: PathBuf = field(args, "path")?;
+        let hosts = sshconfig::read(&std::fs::read_to_string(path)?, &local::home());
+        let known = self.store.profiles();
+        let mut ids: HashMap<String, String> = HashMap::new();
+        let mut added = Vec::new();
+        for (profile, jump) in hosts {
+            match known.iter().find(|other| other.name == profile.name && other.host == profile.host) {
+                Some(other) => drop(ids.insert(profile.name.clone(), other.id.clone())),
+                None => {
+                    let saved = self.store.save_profile(profile)?;
+                    ids.insert(saved.name.clone(), saved.id.clone());
+                    added.push((saved, jump));
+                }
+            }
+        }
+        let count = added.len();
+        // The servers in between can come later in the file, so they are tied at the end.
+        for (mut profile, jump) in added {
+            if let Some(id) = jump.and_then(|jump| ids.get(&jump)) {
+                profile.jump = id.clone();
+                self.store.save_profile(profile)?;
+            }
+        }
+        Ok(json!({ "added": count, "withoutPassword": 0, "profiles": self.store.profiles() }))
     }
 
     /// A new empty file, refused when the name is taken.
@@ -358,6 +492,20 @@ impl App {
         result
     }
 
+    /// Sends the news of a task: ten times per second at most, except for the ones that carry results.
+    fn teller(&self, id: &str) -> impl FnMut(Value) {
+        let (events, id) = (self.events.clone(), id.to_owned());
+        let mut last: Option<Instant> = None;
+        move |mut data: Value| {
+            let useful = data["hits"].as_array().is_some_and(|hits| !hits.is_empty());
+            if useful || last.is_none_or(|last| last.elapsed() > Duration::from_millis(100)) {
+                last = Some(Instant::now());
+                data["task"] = id.as_str().into();
+                events("task", data);
+            }
+        }
+    }
+
     async fn run_task(
         &self,
         name: &str,
@@ -368,16 +516,7 @@ impl App {
         progress: &Progress,
     ) -> Result<Value> {
         let mut remote = session.borrow().await?;
-        // At most ten messages per second, except for the ones that carry results.
-        let mut last = Instant::now().checked_sub(Duration::from_secs(1)).unwrap_or_else(Instant::now);
-        let tell = |mut data: Value| {
-            let useful = data["hits"].as_array().is_some_and(|hits| !hits.is_empty());
-            if useful || last.elapsed() > Duration::from_millis(100) {
-                last = Instant::now();
-                data["task"] = id.into();
-                (self.events)("task", data);
-            }
-        };
+        let tell = self.teller(id);
         let result = match name {
             "task.deepLook" => {
                 let extra: Option<Vec<String>> = field(args, "names")?;
@@ -470,14 +609,27 @@ impl App {
             .await;
         }
         let expected: Option<Entry> = field(args, "expected")?;
-        let force = field::<Option<bool>>(args, "force")?.unwrap_or(false);
+        let expected = if field::<Option<bool>>(args, "force")?.unwrap_or(false) { None } else { expected };
         let session = self.session(args)?;
-        let target = path.clone();
+        let (entry, backup) = self.replace(&session, &path, bytes, expected).await?;
+        Ok(json!({ "entry": entry, "backup": backup }))
+    }
+
+    /// Puts a new version of a file on the server and keeps the old one here. Refuses when the
+    /// file is no longer the one that was `expected`.
+    async fn replace(
+        &self,
+        session: &Session,
+        path: &str,
+        bytes: Vec<u8>,
+        expected: Option<Entry>,
+    ) -> Result<(Option<Entry>, Option<PathBuf>)> {
+        let target = path.to_owned();
         let (old, entry) = session
             .run(|remote| {
                 Box::pin(async move {
                     let now = remote.stat(&target).await?;
-                    if let (Some(now), Some(expected), false) = (&now, &expected, force) {
+                    if let (Some(now), Some(expected)) = (&now, &expected) {
                         let moved = now.size != expected.size
                             || matches!((now.mtime, expected.mtime), (Some(a), Some(b)) if a != b);
                         if moved {
@@ -493,13 +645,121 @@ impl App {
                 })
             })
             .await?;
-        let backup =
-            if old.is_empty() { None } else { Some(self.store.back_up(&session.profile.host, &path, &old)?) };
-        Ok(json!({ "entry": entry, "backup": backup }))
+        let backup = if old.is_empty() { None } else { Some(self.store.back_up(&session.profile.host, path, &old)?) };
+        Ok((entry, backup))
+    }
+
+    /// A picture for the gallery. It uses a connection of its own, so the folders stay quick.
+    async fn picture(&self, args: &Value) -> Result<Value> {
+        let path = text(args, "path")?;
+        let side: Option<String> = field(args, "session")?;
+        let mut bytes = Vec::new();
+        if side.is_none() {
+            bytes = blocking(move || Ok(std::fs::read(path)?)).await?;
+        } else {
+            let session = self.session(args)?;
+            // Two at a time are enough, and leave room for the transfers.
+            let _turn = session.pictures.acquire().await.map_err(|_| Error::cancelled())?;
+            let mut remote = session.borrow().await?;
+            remote.download(&path, 0, &mut bytes, &Progress::default()).await?;
+            session.give_back(remote);
+        }
+        Ok(json!(base64::engine::general_purpose::STANDARD.encode(bytes)))
+    }
+
+    /// Opens a file of the server in the usual program of this computer, and sends it back each
+    /// time it is saved there.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    async fn edit_outside(self: &Arc<Self>, args: &Value) -> Result<Value> {
+        let (session, path) = (self.session(args)?, text(args, "path")?);
+        let source = path.clone();
+        let (bytes, entry) = session
+            .run(|remote| {
+                Box::pin(async move {
+                    let entry = remote.stat(&source).await?.ok_or_else(|| Error::new("not_found", source.as_str()))?;
+                    let mut bytes = Vec::new();
+                    remote.download(&source, 0, &mut bytes, &Progress::default()).await?;
+                    Ok((bytes, entry))
+                })
+            })
+            .await?;
+        let id = format!("{}:{path}", session.id);
+        let folder = self.store.dir().join("open").join(crate::store::short_hash(&id));
+        std::fs::create_dir_all(&folder)?;
+        let file = folder.join(local::safe_name(crate::model::base_name(&path), cfg!(windows)));
+        std::fs::write(&file, bytes)?;
+
+        let app = Arc::downgrade(self);
+        let known = Arc::new(AsyncMutex::new((Some(entry), std::fs::read(&file)?)));
+        let (runtime, target, copy) = (tokio::runtime::Handle::current(), path, file.clone());
+        let watch = crate::watch::start(&file, move |_| {
+            let (Some(app), known, session) = (app.upgrade(), known.clone(), session.clone()) else { return };
+            let (target, copy) = (target.clone(), copy.clone());
+            runtime.spawn(async move {
+                let mut known = known.lock().await;
+                let Ok(bytes) = std::fs::read(&copy) else { return };
+                // Some programs announce a change when they only open the file.
+                if bytes == known.1 {
+                    return;
+                }
+                let result = app.replace(&session, &target, bytes.clone(), known.0.clone()).await;
+                let error = match result {
+                    Ok((entry, _)) => {
+                        *known = (entry, bytes);
+                        None
+                    }
+                    Err(error) => Some(error),
+                };
+                (app.events)("sentBack", json!({ "session": session.id, "path": target, "error": error }));
+            });
+        })?;
+        self.watches.lock().unwrap().insert(id, watch);
+        // The tests have no program to open.
+        if std::env::var_os("RIVFTP_NO_OPEN").is_none() {
+            let file = file.clone();
+            blocking(move || opener::open(file).map_err(|error| Error::new("system", error.to_string()))).await?;
+        }
+        Ok(json!(file))
+    }
+
+    /// Sends every file of a folder as soon as it is saved.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    fn keep_sending(self: &Arc<Self>, args: &Value) -> Result<Value> {
+        let session = self.session(args)?;
+        let (folder, into): (PathBuf, String) = (field(args, "local")?, field(args, "remote")?);
+        let root = folder.canonicalize()?;
+        let (app, id) = (Arc::downgrade(self), format!("{}:folder", session.id));
+        let runtime = tokio::runtime::Handle::current();
+        let watch = crate::watch::start(&folder, move |files| {
+            let Some(app) = app.upgrade() else { return };
+            let items = files.iter().filter_map(|file| {
+                let inside = file.parent()?.strip_prefix(&root).ok()?;
+                let parts = inside.components().map(|part| part.as_os_str().to_string_lossy().into_owned());
+                let into = parts.fold(into.clone(), |dir, part| crate::model::join(&dir, &part));
+                Some(Item {
+                    path: file.display().to_string(),
+                    kind: Kind::File,
+                    size: 0,
+                    mtime: None,
+                    into: Some(into),
+                })
+            });
+            let (items, ends): (Vec<Item>, _) = (items.collect(), Ends { session: session.clone(), source: None });
+            runtime.spawn(async move {
+                if let Err(error) = app.transfers.start(ends, Way::Upload, items, String::new(), Choice::Replace).await
+                {
+                    (app.events)("trouble", json!(error));
+                }
+            });
+        })?;
+        self.watches.lock().unwrap().insert(id.clone(), watch);
+        Ok(json!(id))
     }
 
     /// Says goodbye to every server when the window closes.
     pub async fn shut_down(&self) {
+        // Copies opened in other programs are not left behind.
+        std::fs::remove_dir_all(self.store.dir().join("open")).ok();
         let sessions: Vec<_> = self.sessions.lock().unwrap().drain().map(|(_, session)| session).collect();
         for session in sessions {
             let _ = tokio::time::timeout(Duration::from_secs(2), session.close()).await;

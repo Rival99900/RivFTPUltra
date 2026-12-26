@@ -216,6 +216,8 @@ impl Ftp {
         self.info.features = self.features.clone();
         self.info.can_resume = self.has("REST") || self.features.is_empty();
         self.info.can_set_time = self.has("MFMT");
+        self.info.can_copy = self.has("SITE COPY");
+        self.info.can_hash = self.has("HASH") || self.has("XSHA256");
         self.info.can_chmod = !self.info.system.to_lowercase().contains("windows");
         Ok(())
     }
@@ -538,6 +540,39 @@ impl Ftp {
             return Ok(());
         }
         self.command_path(&format!("MFMT {}", time::format_ftp(at)), path).await?.ok().map(|_| ())
+    }
+
+    /// ProFTPD and a few others copy by themselves.
+    pub async fn copy(&mut self, from: &str, to: &str) -> Result<()> {
+        if !self.info.can_copy {
+            return Err(Error::new("unsupported", ""));
+        }
+        self.command_path("SITE CPFR", from).await?.ok()?;
+        self.command_path("SITE CPTO", to).await?.ok().map(|_| ())
+    }
+
+    pub async fn space(&mut self, dir: &str) -> Result<Option<(u64, Option<u64>)>> {
+        if !self.has("AVBL") {
+            return Ok(None);
+        }
+        let answer = self.command_path("AVBL", dir).await?;
+        let free = answer.text().split_whitespace().find_map(|word| word.parse().ok());
+        Ok(free.filter(|_| answer.code == 213).map(|free| (free, None)))
+    }
+
+    pub async fn sha256(&mut self, path: &str) -> Result<Option<String>> {
+        let answer = if self.has("HASH") {
+            if self.command("OPTS HASH SHA-256").await?.code != 200 {
+                return Ok(None);
+            }
+            self.command_path("HASH", path).await?
+        } else if self.has("XSHA256") {
+            self.command_path("XSHA256", path).await?
+        } else {
+            return Ok(None);
+        };
+        let hash = |word: &str| word.len() == 64 && word.bytes().all(|b| b.is_ascii_hexdigit());
+        Ok(answer.text().split_whitespace().find(|word| hash(word)).map(str::to_lowercase))
     }
 
     pub async fn raw(&mut self, line: &str) -> Result<serde_json::Value> {

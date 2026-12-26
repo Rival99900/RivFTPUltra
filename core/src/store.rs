@@ -6,7 +6,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use keyring::Entry;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -14,7 +13,27 @@ use serde_json::{Value, json};
 use crate::error::{Error, Result};
 use crate::model::Profile;
 
-const SERVICE: &str = "RivFTPUltra";
+/// The keychain of the system.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod vault {
+    use keyring::Entry;
+
+    const SERVICE: &str = "RivFTPUltra";
+
+    pub fn read(id: &str) -> Option<String> {
+        Entry::new(SERVICE, id).ok()?.get_password().ok()
+    }
+
+    pub fn write(id: &str, password: &str) -> Result<(), String> {
+        Entry::new(SERVICE, id).and_then(|entry| entry.set_password(password)).map_err(|error| error.to_string())
+    }
+
+    pub fn erase(id: &str) {
+        if let Ok(entry) = Entry::new(SERVICE, id) {
+            entry.delete_credential().ok();
+        }
+    }
+}
 
 pub struct Store {
     dir: PathBuf,
@@ -58,19 +77,15 @@ impl Store {
     }
 
     pub fn password(&self, id: &str) -> Option<String> {
-        Entry::new(SERVICE, id).ok()?.get_password().ok()
+        vault::read(id)
     }
 
     pub fn save_password(&self, id: &str, password: &str) -> Result<()> {
-        Entry::new(SERVICE, id)
-            .and_then(|entry| entry.set_password(password))
-            .map_err(|error| Error::new("keychain", error.to_string()))
+        vault::write(id, password).map_err(|error| Error::new("keychain", error))
     }
 
     pub fn forget_password(&self, id: &str) {
-        if let Ok(entry) = Entry::new(SERVICE, id) {
-            entry.delete_credential().ok();
-        }
+        vault::erase(id);
     }
 
     pub fn trusted(&self) -> HashMap<String, String> {
@@ -91,14 +106,56 @@ impl Store {
 
     /// Keeps the previous version of a file edited in the app.
     pub fn back_up(&self, host: &str, path: &str, bytes: &[u8]) -> Result<PathBuf> {
-        let safe = |text: &str| crate::local::safe_name(text, true);
-        let dir = self.dir.join("backups").join(safe(host));
+        let dir = self.versions_dir(host, path);
         fs::create_dir_all(&dir)?;
+        let name = crate::local::safe_name(crate::model::base_name(path), true);
         let stamp = crate::time::format_ftp(crate::time::now());
-        let file = dir.join(format!("{stamp} {}", safe(crate::model::base_name(path))));
+        let mut file = dir.join(format!("{stamp} {name}"));
+        let mut again = 2;
+        while file.exists() {
+            file = dir.join(format!("{stamp}-{again} {name}"));
+            again += 1;
+        }
         fs::write(&file, bytes)?;
+        for old in self.versions(host, path).into_iter().skip(VERSIONS) {
+            fs::remove_file(old.path).ok();
+        }
         Ok(file)
     }
+
+    /// One folder for each file: two servers, or two folders, often have an `index.php` each.
+    fn versions_dir(&self, host: &str, path: &str) -> PathBuf {
+        self.dir.join("backups").join(crate::local::safe_name(host, true)).join(short_hash(path))
+    }
+
+    /// The versions of a file kept on this computer, the most recent first.
+    pub fn versions(&self, host: &str, path: &str) -> Vec<Version> {
+        let files = fs::read_dir(self.versions_dir(host, path)).into_iter().flatten().flatten();
+        let mut out: Vec<Version> = files
+            .filter_map(|file| {
+                let info = file.metadata().ok()?;
+                Some(Version { path: file.path(), at: crate::local::modified(&info)?, size: info.len() })
+            })
+            .collect();
+        out.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| b.path.cmp(&a.path)));
+        out
+    }
+}
+
+/// How many previous versions of a file are kept.
+const VERSIONS: usize = 30;
+
+#[derive(Debug, serde::Serialize)]
+pub struct Version {
+    pub path: PathBuf,
+    pub at: i64,
+    pub size: u64,
+}
+
+/// A short folder name for a long path.
+pub fn short_hash(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(text).iter().take(8).map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn new_id() -> String {

@@ -5,7 +5,9 @@ use std::sync::{Arc, Mutex};
 
 use rustls::client::Resumption;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::crypto::{WebPkiSupportedAlgorithms, aws_lc_rs, verify_tls12_signature, verify_tls13_signature};
+use rustls::crypto::{
+    CryptoProvider, WebPkiSupportedAlgorithms, aws_lc_rs, verify_tls12_signature, verify_tls13_signature,
+};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::version::{TLS12, TLS13};
 use rustls::{ClientConfig, DigitallySignedStruct, SignatureScheme};
@@ -17,10 +19,28 @@ use tokio_rustls::client::TlsStream;
 
 use crate::error::{Error, Result};
 
+#[cfg(not(target_os = "android"))]
+type Authorities = rustls_platform_verifier::Verifier;
+
+#[cfg(not(target_os = "android"))]
+fn authorities(provider: &Arc<CryptoProvider>) -> Option<Authorities> {
+    Authorities::new(provider.clone()).ok()
+}
+
+/// Android only gives its list to Java, so the list of Mozilla is used there.
+#[cfg(target_os = "android")]
+type Authorities = Arc<rustls::client::WebPkiServerVerifier>;
+
+#[cfg(target_os = "android")]
+fn authorities(provider: &Arc<CryptoProvider>) -> Option<Authorities> {
+    let roots = rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    rustls::client::WebPkiServerVerifier::builder_with_provider(roots.into(), provider.clone()).build().ok()
+}
+
 #[derive(Debug)]
 struct Verifier {
     /// Missing on a system without any authority: every certificate is then a question.
-    system: Option<rustls_platform_verifier::Verifier>,
+    system: Option<Authorities>,
     algorithms: WebPkiSupportedAlgorithms,
     trusted: Option<String>,
     seen: Mutex<Value>,
@@ -101,7 +121,7 @@ impl Tls {
     pub fn new(host: &str, trusted: Option<String>, only_13: bool) -> Result<Self> {
         let provider = Arc::new(aws_lc_rs::default_provider());
         let bad = |error: rustls::Error| Error::new("tls", error.to_string());
-        let system = rustls_platform_verifier::Verifier::new(provider.clone()).ok();
+        let system = authorities(&provider);
         let algorithms = provider.signature_verification_algorithms;
         let verifier = Arc::new(Verifier { system, algorithms, trusted, seen: Mutex::new(Value::Null) });
         let versions: &[_] = if only_13 { &[&TLS13] } else { &[&TLS12] };

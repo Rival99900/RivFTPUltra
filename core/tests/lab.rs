@@ -35,6 +35,23 @@ impl Server {
         Path::new("/tmp/rivftp-lab").join(self.folder)
     }
 
+    /// A folder on the server for one test, so that all of them can run at the same time.
+    /// Returns its path for the client and on the disk.
+    fn work(&self, name: &str) -> (String, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        unsafe extern "C" {
+            fn umask(mask: u32) -> u32;
+        }
+        // SAFETY: changes a number of this process. The account of the lab must be able to change
+        // what the tests write, whoever runs them.
+        unsafe { umask(0) };
+        let disk = self.disk().join("work").join(name);
+        std::fs::remove_dir_all(&disk).ok();
+        std::fs::create_dir(&disk).unwrap();
+        std::fs::set_permissions(&disk, std::fs::Permissions::from_mode(0o777)).unwrap();
+        (format!("{}/work/{name}", self.root()), disk)
+    }
+
     /// SFTP is not locked in the demo folder, the FTP servers are.
     fn root(&self) -> String {
         if self.protocol == "sftp" { self.disk().display().to_string() } else { String::new() }
@@ -252,7 +269,7 @@ async fn files_travel_both_ways_unchanged() {
         std::fs::write(up.join("empty"), b"").unwrap();
         std::fs::copy(here.join("backups/site-2025.zip"), up.join("big.bin")).unwrap();
         let items = json!([{ "path": up, "kind": "dir" }]);
-        let into = format!("{}/public_html", server.root());
+        let (into, disk) = server.work("travel");
         bench.call("transfer.clear", json!({})).await;
         bench
             .call("transfer.start", json!({ "session": session, "way": "upload", "items": items, "into": into }))
@@ -260,7 +277,7 @@ async fn files_travel_both_ways_unchanged() {
         for job in bench.settle().await {
             assert_eq!(job["state"], "done", "{}: {job}", server.folder);
         }
-        let there = server.disk().join("public_html").join(up.file_name().unwrap());
+        let there = disk.join(up.file_name().unwrap());
         assert!(std::fs::read(there.join("big.bin")).unwrap() == std::fs::read(up.join("big.bin")).unwrap());
         assert_eq!(std::fs::read(there.join("deep/er/.hidden")).unwrap(), b"dot");
         assert_eq!(std::fs::read(there.join("empty")).unwrap(), b"");
@@ -303,9 +320,9 @@ async fn a_cut_upload_continues_where_it_stopped() {
         let whole: Vec<u8> = (0..900_000_u32).map(|n| (n * 7 % 251) as u8).collect();
         let name = format!("cut-{}.bin", server.port);
         std::fs::write(bench.dir.path().join(&name), &whole).unwrap();
+        let (into, disk) = server.work("cut");
         let start = |choice: &str| {
             let items = json!([{ "path": bench.dir.path().join(&name), "kind": "file" }]);
-            let into = format!("{}/logs", server.root());
             bench.call(
                 "transfer.start",
                 json!({ "session": session, "way": "upload", "items": items, "into": into, "choice": choice }),
@@ -313,13 +330,12 @@ async fn a_cut_upload_continues_where_it_stopped() {
         };
         start("replace").await;
         bench.settle().await;
-        let there = server.disk().join("logs").join(&name);
+        let there = disk.join(&name);
         std::fs::File::options().write(true).open(&there).unwrap().set_len(400_001).unwrap();
         bench.call("transfer.clear", json!({})).await;
         start("resume").await;
         assert_eq!(bench.settle().await[0]["state"], "done", "{}", server.folder);
         assert!(std::fs::read(&there).unwrap() == whole, "{}", server.folder);
-        std::fs::remove_file(there).unwrap();
     }
 }
 
@@ -362,10 +378,11 @@ async fn an_existing_file_is_never_replaced_without_an_answer() {
 async fn pausing_and_resuming_gives_the_same_file() {
     let bench = Bench::new();
     let session = bench.connect(PUREFTPD).await;
-    let big = PUREFTPD.disk().join("backups/huge.bin");
+    let (dir, disk) = PUREFTPD.work("pause");
+    let big = disk.join("huge.bin");
     let whole: Vec<u8> = (0..120_000_000_u32).map(|n| (n.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
     std::fs::write(&big, &whole).unwrap();
-    let items = json!([{ "path": "/backups/huge.bin", "kind": "file", "size": whole.len() }]);
+    let items = json!([{ "path": format!("{dir}/huge.bin"), "kind": "file", "size": whole.len() }]);
     bench
         .call(
             "transfer.start",
@@ -408,19 +425,25 @@ async fn pausing_and_resuming_gives_the_same_file() {
 async fn many_encrypted_files_with_required_session_reuse() {
     let bench = Bench::new();
     let session = bench.connect(VSFTPD_TLS).await;
+    let (dir, _) = VSFTPD_TLS.work("many");
     let up = bench.dir.path().join("many");
     std::fs::create_dir(&up).unwrap();
     for n in 0..60 {
         std::fs::write(up.join(format!("{n}.txt")), format!("file {n}")).unwrap();
     }
     let items = json!([{ "path": up, "kind": "dir" }]);
-    bench.call("transfer.start", json!({ "session": session, "way": "upload", "items": items, "into": "/" })).await;
+    bench
+        .call(
+            "transfer.start",
+            json!({ "session": session, "way": "upload", "items": items, "into": PathBuf::from(&dir) }),
+        )
+        .await;
     let jobs = bench.settle().await;
     assert_eq!(jobs.len(), 60);
     for job in jobs {
         assert_eq!(job["state"], "done", "{job}");
     }
-    let targets = json!([{ "path": "/many", "kind": "dir" }]);
+    let targets = json!([{ "path": format!("{dir}/many"), "kind": "dir" }]);
     bench.call("task.delete", json!({ "session": session, "task": "d", "path": "/", "targets": targets })).await;
 }
 
@@ -461,10 +484,12 @@ async fn encryption_is_found_alone_and_strangers_are_announced() {
 #[tokio::test(flavor = "multi_thread")]
 async fn wrong_passwords_and_ssh_keys() {
     let bench = Bench::new();
-    for server in [VSFTPD, PUREFTPD, PROFTPD] {
+    // Servers answer slowly to a wrong password, on purpose: all of them are asked together.
+    let wrong = [VSFTPD, PUREFTPD, PROFTPD].map(|server| async move {
         let args = json!({ "session": "s", "profile": server.profile(), "password": "nope" });
-        assert_eq!(bench.try_call("session.open", args).await.unwrap_err().code, "login", "{}", server.folder);
-    }
+        assert_eq!(Bench::new().try_call("session.open", args).await.unwrap_err().code, "login", "{}", server.folder);
+    });
+    futures::future::join_all(wrong).await;
     bench.connect(OPENSSH).await;
     let mut args = json!({ "session": "s", "profile": OPENSSH.profile(), "password": "nope" });
     assert_eq!(bench.try_call("session.open", args.clone()).await.unwrap_err().code, "login");
@@ -491,6 +516,8 @@ async fn editing_keeps_a_copy_and_notices_other_people() {
         let saved = bench.call("file.write", save.clone()).await;
         assert_eq!(std::fs::read(&disk).unwrap(), b"a\r\nc\r\n");
         assert_eq!(std::fs::read(saved["backup"].as_str().unwrap()).unwrap(), b"a\r\nb\r\n");
+        let versions = bench.call("file.versions", json!({ "session": session, "path": path })).await;
+        assert_eq!(versions[0]["path"], saved["backup"]);
 
         std::fs::write(&disk, "someone else").unwrap();
         let error = bench.try_call("file.write", save.clone()).await.unwrap_err();
@@ -533,7 +560,9 @@ async fn tools_on_a_whole_folder() {
         assert_eq!(statuses["new.txt"], "local", "{}", server.folder);
         assert_eq!(statuses[".htaccess"], "remote", "{}", server.folder);
 
-        let rights = bench.call("remote.rights", json!({ "session": session, "path": root })).await;
+        let (dir, disk) = server.work("rights");
+        std::fs::write(disk.join("a.txt"), "a").unwrap();
+        let rights = bench.call("remote.rights", json!({ "session": session, "path": dir })).await;
         let steps: Vec<_> =
             rights.as_array().unwrap().iter().map(|s| (s["step"].as_str().unwrap(), s["ok"] == true)).collect();
         assert_eq!(
@@ -542,12 +571,8 @@ async fn tools_on_a_whole_folder() {
             "{}",
             server.folder
         );
-        let left = std::fs::read_dir(server.disk().join("public_html"))
-            .unwrap()
-            .flatten()
-            .filter(|item| item.file_name().to_string_lossy().contains("rivftp-test"))
-            .count();
-        assert_eq!(left, 0, "{}: the test left something behind", server.folder);
+        let left = std::fs::read_dir(disk).unwrap().count();
+        assert_eq!(left, 1, "{}: the test left something behind", server.folder);
     }
 }
 
@@ -579,4 +604,222 @@ async fn rights_can_be_changed() {
             assert_eq!(std::fs::metadata(&disk).unwrap().permissions().mode() & 0o777, mode, "{}", server.folder);
         }
     }
+}
+
+/// Starts a relay between two servers and returns the finished jobs.
+async fn relay(bench: &Bench, from: &str, to: &str, items: Value, into: &str) -> Vec<Value> {
+    let args = json!({ "session": to, "source": from, "way": "relay", "items": items, "into": into });
+    bench.call("transfer.start", args).await;
+    bench.settle().await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn files_go_from_one_server_to_another() {
+    for (from, to) in [(VSFTPD, OPENSSH), (OPENSSH, PUREFTPD), (VSFTPD_TLS, CONSOLE), (CONSOLE, PROFTPD)] {
+        let bench = Bench::new();
+        bench.call("settings.save", json!({ "settings": { "verify": true } })).await;
+        let (source, target) = (bench.connect(from).await, bench.connect(to).await);
+        let (dir, disk) = to.work(&format!("relay-{}", from.folder));
+        let items = json!([{ "path": format!("{}/backups", from.root()), "kind": "dir" }]);
+        for job in relay(&bench, &source, &target, items, &dir).await {
+            assert_eq!(job["state"], "done", "{} to {}: {job}", from.folder, to.folder);
+        }
+        for file in ["site-2025.zip", "2025/photos.tar"] {
+            let (a, b) =
+                (std::fs::read(from.disk().join("backups").join(file)), std::fs::read(disk.join("backups").join(file)));
+            assert!(a.unwrap() == b.unwrap(), "{} to {}: {file}", from.folder, to.folder);
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_relay_that_fails_says_so() {
+    let bench = Bench::new();
+    let (source, target) = (bench.connect(VSFTPD).await, bench.connect(OPENSSH).await);
+    let (dir, disk) = OPENSSH.work("relay-fails");
+    let jobs = relay(&bench, &source, &target, json!([{ "path": "/not-there.bin", "kind": "file" }]), &dir).await;
+    assert_eq!(jobs[0]["state"], "failed", "{}", jobs[0]);
+    assert!(std::fs::read_dir(disk).unwrap().flatten().all(|item| item.metadata().unwrap().len() == 0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_can_be_undone() {
+    for server in ALL {
+        let bench = Bench::new();
+        let session = bench.connect(server).await;
+        let (dir, disk) = server.work("bin");
+        std::fs::write(disk.join("keep.txt"), "keep").unwrap();
+        std::fs::create_dir(disk.join("folder")).unwrap();
+        std::fs::write(disk.join("folder/.inside"), "inside").unwrap();
+        let paths = json!([format!("{dir}/keep.txt"), format!("{dir}/folder")]);
+        let moved = match bench.try_call("trash.put", json!({ "session": session, "paths": paths })).await {
+            Ok(moved) => moved,
+            // The home of the SFTP account is its folder in the lab, everyone else is at the root.
+            Err(error) => panic!("{}: {error}", server.folder),
+        };
+        assert_eq!(std::fs::read_dir(&disk).unwrap().count(), 0, "{}", server.folder);
+        bench.call("trash.restore", json!({ "session": session, "items": moved })).await;
+        assert_eq!(std::fs::read(disk.join("folder/.inside")).unwrap(), b"inside", "{}", server.folder);
+
+        // A name taken in the meantime is not crushed.
+        let moved = bench.call("trash.put", json!({ "session": session, "paths": [format!("{dir}/keep.txt")] })).await;
+        std::fs::write(disk.join("keep.txt"), "newer").unwrap();
+        let error = bench.try_call("trash.restore", json!({ "session": session, "items": moved })).await.unwrap_err();
+        assert_eq!(error.code, "exists", "{}", server.folder);
+        assert_eq!(std::fs::read(disk.join("keep.txt")).unwrap(), b"newer");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_copies_and_measures_by_itself() {
+    let bench = Bench::new();
+    let session = bench.connect(OPENSSH).await;
+    let (dir, disk) = OPENSSH.work("copy");
+    let whole: Vec<u8> = (0..3_000_000_u32).map(|n| (n % 253) as u8).collect();
+    std::fs::write(disk.join("it's a [test].bin"), &whole).unwrap();
+    let (from, to) = (format!("{dir}/it's a [test].bin"), format!("{dir}/copy.bin"));
+    bench.call("remote.copy", json!({ "session": session, "from": from, "to": to })).await;
+    assert!(std::fs::read(disk.join("copy.bin")).unwrap() == whole);
+    // An existing file is not replaced by a copy.
+    assert!(bench.try_call("remote.copy", json!({ "session": session, "from": from, "to": to })).await.is_err());
+
+    let space = bench.call("remote.space", json!({ "session": session, "path": dir })).await;
+    assert!(space["free"].as_u64().unwrap() > 1 << 20 && space["total"].as_u64() > space["free"].as_u64(), "{space}");
+
+    // The content is compared on both sides, even with a difficult name.
+    bench.call("settings.save", json!({ "settings": { "verify": true } })).await;
+    let items = json!([{ "path": from, "kind": "file" }]);
+    bench
+        .call(
+            "transfer.start",
+            json!({ "session": session, "way": "download", "items": items, "into": bench.dir.path() }),
+        )
+        .await;
+    let job = bench.settle().await.remove(0);
+    assert_eq!((&job["state"], &job["verified"]), (&json!("done"), &json!(true)), "{job}");
+
+    let session = bench.connect(VSFTPD).await;
+    let args = json!({ "session": session, "from": "/.env", "to": "/work/env" });
+    assert_eq!(bench.try_call("remote.copy", args).await.unwrap_err().code, "unsupported");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_behind_another_one_and_the_ssh_agent() {
+    let bench = Bench::new();
+    bench.connect(OPENSSH).await;
+    // The gate logs in with a key from the agent, then opens the way to the same lab server.
+    let agent = std::process::Command::new("ssh-agent").arg("-c").output().unwrap();
+    let text = String::from_utf8(agent.stdout).unwrap();
+    let word = |name: &str| {
+        let line = text.lines().find(|line| line.contains(name)).unwrap();
+        line.split_whitespace().nth(2).unwrap().trim_end_matches(';').to_owned()
+    };
+    let (socket, pid) = (word("SSH_AUTH_SOCK"), word("SSH_AGENT_PID"));
+    let key = bench.dir.path().join("key");
+    std::fs::copy("/tmp/rivftp-lab/userkey", &key).unwrap();
+    std::fs::set_permissions(&key, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+    let keygen = ["-p", "-P", "open sesame", "-N", "", "-f"];
+    assert!(std::process::Command::new("ssh-keygen").args(keygen).arg(&key).output().unwrap().status.success());
+    let add = std::process::Command::new("ssh-add").arg("-q").arg(&key).env("SSH_AUTH_SOCK", &socket).status();
+    assert!(add.unwrap().success());
+    // SAFETY: no other test reads this variable.
+    unsafe { std::env::set_var("SSH_AUTH_SOCK", &socket) };
+
+    let mut gate = OPENSSH.profile();
+    gate["name"] = "gate".into();
+    gate["keyFile"] = "@agent".into();
+    let gate = bench.call("profile.save", json!({ "profile": gate })).await;
+    let mut inside = OPENSSH.profile();
+    inside["jump"] = gate["profile"]["id"].clone();
+    let opened =
+        bench.call("session.open", json!({ "session": "in", "profile": inside, "password": "rivlab-pass" })).await;
+    assert_eq!(opened["info"]["protocol"], "SFTP");
+    assert!(!bench.list("in", &OPENSSH.root()).await.is_empty());
+    std::process::Command::new("kill").arg(pid).status().unwrap();
+
+    inside["jump"] = "gone".into();
+    let args = json!({ "session": "x", "profile": inside, "password": "rivlab-pass" });
+    assert_eq!(bench.try_call("session.open", args).await.unwrap_err().code, "jump_missing");
+}
+
+/// Waits for a file to hold this text.
+async fn becomes(path: &Path, text: &str) {
+    for _ in 0..100 {
+        if std::fs::read(path).is_ok_and(|bytes| bytes == text.as_bytes()) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("{} never became {text:?}", path.display());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_live_folder_sends_what_is_saved() {
+    let bench = Bench::new();
+    let session = bench.connect(PROFTPD).await;
+    let (dir, disk) = PROFTPD.work("live");
+    let here = bench.dir.path().join("site");
+    std::fs::create_dir_all(here.join("css")).unwrap();
+    let id = bench.call("watch.start", json!({ "session": session, "local": here, "remote": dir })).await;
+    std::fs::write(here.join("css/a.css"), "one").unwrap();
+    becomes(&disk.join("css/a.css"), "one").await;
+    std::fs::write(here.join("css/a.css"), "second").unwrap();
+    becomes(&disk.join("css/a.css"), "second").await;
+    bench.call("watch.stop", json!({ "id": id })).await;
+    std::fs::write(here.join("css/a.css"), "third version").unwrap();
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert_eq!(std::fs::read(disk.join("css/a.css")).unwrap(), b"second");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_open_in_another_program_comes_back() {
+    // SAFETY: only read by this test.
+    unsafe { std::env::set_var("RIVFTP_NO_OPEN", "1") };
+    let bench = Bench::new();
+    let session = bench.connect(PUREFTPD).await;
+    let (dir, disk) = PUREFTPD.work("outside");
+    std::fs::write(disk.join("page.html"), "old").unwrap();
+    let copy = bench.call("file.editOutside", json!({ "session": session, "path": format!("{dir}/page.html") })).await;
+    let copy = Path::new(copy.as_str().unwrap());
+    assert_eq!(std::fs::read(copy).unwrap(), b"old");
+    std::fs::write(copy, "new text").unwrap();
+    becomes(&disk.join("page.html"), "new text").await;
+
+    // Someone else changed it: their work is not erased.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    std::fs::write(disk.join("page.html"), "from someone else").unwrap();
+    std::fs::write(copy, "mine again").unwrap();
+    tokio::time::sleep(Duration::from_millis(1300)).await;
+    assert_eq!(std::fs::read(disk.join("page.html")).unwrap(), b"from someone else");
+    let log = bench.log.lock().unwrap();
+    let last = log.iter().rev().find(|(name, _)| name == "sentBack").unwrap();
+    assert_eq!(last.1["error"]["code"], "changed_on_server");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_speed_limit_is_kept() {
+    let bench = Bench::new();
+    bench.call("settings.save", json!({ "settings": { "speedLimit": 2 } })).await;
+    let session = bench.connect(VSFTPD).await;
+    let start = std::time::Instant::now();
+    let items = json!([{ "path": "/backups/site-2025.zip", "kind": "file" }]);
+    bench
+        .call(
+            "transfer.start",
+            json!({ "session": session, "way": "download", "items": items, "into": bench.dir.path() }),
+        )
+        .await;
+    assert_eq!(bench.settle().await[0]["state"], "done");
+    // 3 million bytes at 2 MB per second.
+    let took = start.elapsed().as_secs_f64();
+    assert!((1.3..3.0).contains(&took), "{took}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_server_can_be_opened_twice() {
+    let bench = Bench::new();
+    let session = bench.connect(VSFTPD).await;
+    bench.call("session.twin", json!({ "session": session, "as": "second" })).await;
+    bench.call("session.close", json!({ "session": session })).await;
+    assert!(!bench.list("second", "/").await.is_empty());
 }

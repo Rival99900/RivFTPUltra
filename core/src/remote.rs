@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
@@ -31,16 +31,44 @@ impl Trust {
     }
 }
 
+/// A speed limit shared by every transfer.
+#[derive(Default)]
+pub struct Throttle {
+    /// Bytes per second, 0 for no limit.
+    pub limit: AtomicU64,
+    next: Mutex<Option<Instant>>,
+}
+
+impl Throttle {
+    /// Books the time that these bytes take at the chosen speed, and waits for it.
+    async fn pace(&self, count: u64) {
+        let limit = self.limit.load(Ordering::Relaxed);
+        if limit == 0 {
+            return;
+        }
+        let until = {
+            let mut next = self.next.lock().unwrap();
+            let start = next.map_or_else(Instant::now, |at| at.max(Instant::now()));
+            let until = start + Duration::from_secs_f64(count as f64 / limit as f64);
+            *next = Some(until);
+            until
+        };
+        tokio::time::sleep_until(until.into()).await;
+    }
+}
+
 /// Counts the bytes of a transfer and carries the order to stop.
 #[derive(Clone, Default)]
 pub struct Progress {
     pub done: Arc<AtomicU64>,
     pub cancel: CancellationToken,
+    pub throttle: Arc<Throttle>,
 }
 
 impl Progress {
-    pub fn add(&self, count: u64) {
+    pub async fn add(&self, count: u64) {
         self.done.fetch_add(count, Ordering::Relaxed);
+        self.throttle.pace(count).await;
     }
 }
 
@@ -69,7 +97,7 @@ where
             () = progress.cancel.cancelled() => return Err(Error::cancelled()),
             written = within(idle, async { Ok(to.write_all(&chunk[..count]).await?) }) => written?,
         }
-        progress.add(count as u64);
+        progress.add(count as u64).await;
     }
 }
 
@@ -95,10 +123,11 @@ impl Remote {
         names: NameBook,
         log: Log,
         allow_plain: bool,
+        jump: Option<&(Profile, String)>,
     ) -> Result<Self> {
         let ssh = profile.protocol == Protocol::Sftp || (profile.protocol == Protocol::Auto && profile.port == 22);
         if ssh {
-            let sftp = Sftp::connect(profile, password, trust, names, log).await?;
+            let sftp = Sftp::connect(profile, password, trust, names, log, jump).await?;
             Ok(Self::Sftp(Box::new(sftp)))
         } else {
             let ftp = Ftp::connect(profile, password, trust, names, log, allow_plain).await?;
@@ -168,6 +197,21 @@ impl Remote {
         progress: &Progress,
     ) -> Result<()> {
         both!(self, client => client.upload(path, offset, source, progress).await)
+    }
+
+    /// Copies a file without bringing it here.
+    pub async fn copy(&mut self, from: &str, to: &str) -> Result<()> {
+        both!(self, client => client.copy(from, to).await)
+    }
+
+    /// Free and total space of the disk that holds this folder, when the server tells.
+    pub async fn space(&mut self, dir: &str) -> Result<Option<(u64, Option<u64>)>> {
+        both!(self, client => client.space(dir).await)
+    }
+
+    /// The SHA-256 of a file, computed by the server.
+    pub async fn sha256(&mut self, path: &str) -> Result<Option<String>> {
+        both!(self, client => client.sha256(path).await)
     }
 
     pub async fn raw(&mut self, line: &str) -> Result<serde_json::Value> {
