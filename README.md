@@ -1,18 +1,108 @@
 <div align="center">
 
-<img src="assets/logo.svg" width="112" alt="RivFTPUltra logo">
+<img src="assets/logo.svg" width="128" alt="RivFTPUltra logo">
 
 # RivFTPUltra
 
-A modern FTP, FTPS and SFTP client for computers and phones, which shows the files other programs miss.
+**A modern FTP, FTPS and SFTP client for computers and phones,**<br>**which shows the files other programs miss.**
 
-English | [Français](README.fr.md)
+<a href="https://github.com/Rival99900/RivFTPUltra/releases/latest"><img src="https://img.shields.io/github/v/release/Rival99900/RivFTPUltra?style=flat-square&color=0b7791&labelColor=0b2e3a&label=release" alt="Release"></a>
+<a href="https://github.com/Rival99900/RivFTPUltra/releases"><img src="https://img.shields.io/github/downloads/Rival99900/RivFTPUltra/total?style=flat-square&color=0b7791&labelColor=0b2e3a&label=downloads" alt="Downloads"></a>
+<a href="https://github.com/Rival99900/RivFTPUltra/actions/workflows/tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/Rival99900/RivFTPUltra/tests.yml?branch=main&style=flat-square&labelColor=0b2e3a&label=tests" alt="Tests"></a>
+<a href="#install"><img src="https://img.shields.io/badge/systems-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20iOS-0b7791?style=flat-square&labelColor=0b2e3a" alt="Windows, macOS, Linux, Android, iOS"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0b7791?style=flat-square&labelColor=0b2e3a" alt="License MIT"></a>
 
-![Two servers side by side in RivFTPUltra](docs/images/main-en.webp)
+<a href="#features">Features</a>&nbsp; · &nbsp;<a href="#install">Download</a>&nbsp; · &nbsp;<a href="#good-to-know">Good to know</a>&nbsp; · &nbsp;<a href="#build-it">Build it</a>&nbsp; · &nbsp;<a href="#support">Support</a>
+
+English&nbsp; · &nbsp;<a href="README.fr.md">Français</a>
+
+<img src="docs/images/main-en.webp" alt="Two servers side by side in RivFTPUltra">
+
+<a href="https://ko-fi.com/rival960"><img src="assets/kofi-en.webp" height="44" alt="Support me on Ko-fi"></a>
 
 </div>
 
-## Why another FTP client?
+## Features
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**Several pages, like a browser**
+
+One page for each server, with its own color. Duplicate a page, close it, or open the same ones at the next start.
+
+</td>
+<td width="50%" valign="top">
+
+**Two servers side by side**
+
+The left side can show another server instead of your computer. Files go from one to the other without being written on your disk, or with a copy on one page and a paste on another.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**Deletions you can undo**
+
+What you delete on a server moves to a hidden bin, and one click brings it back. If the server refuses a bin, the app says so and asks first.
+
+</td>
+<td width="50%" valign="top">
+
+**Live folder**
+
+Choose a folder of your computer: each file you save in it goes to the server at once.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**Transfers that finish**
+
+Several files at once, pause, resume after a cut, a speed limit, and a question before anything is replaced. If you want, each file is compared on both sides with SHA-256, on the servers that can do it.
+
+</td>
+<td width="50%" valign="top">
+
+**Edit on the server**
+
+Here, with colors and the previous versions one click away, or in your own program: each save goes back to the server. You are warned if someone else changed the file.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**Tools for many files**
+
+A gallery with the pictures, renaming with a preview, search with hidden files included, comparison of both sides, space used, favorites.
+
+</td>
+<td width="50%" valign="top">
+
+**Simple to start**
+
+Choose "Website", "SSH server", "Console" or "NAS", paste an address, or let the app find the devices of your home network. Servers saved in FileZilla or in `~/.ssh/config` can be imported.
+
+</td>
+</tr>
+<tr>
+<td colspan="2" valign="top">
+
+**Safe by default**
+
+Encryption is tried first, and nothing goes out in clear without your yes. A new certificate or SSH key is always shown. SSH agents and servers behind another one are supported. On computers, passwords live in the keychain of the system.
+
+</td>
+</tr>
+</table>
+
+English and French, light and dark. No account and no tracking.
+
+### Hidden files
 
 FTP never defined what a hidden file is. Each server hides what it wants, in its own way, and most programs only ask once. RivFTPUltra asks in every way it knows, compares the answers, and marks in amber what was left out.
 
@@ -25,27 +115,7 @@ FTP never defined what a hidden file is. Each server hides what it wants, in its
 
 It works within the rights of your account. What the server forbids stays closed, and the app tells you so in plain words.
 
-## What it does
-
-**Several pages, like a browser.** One page for each server, with its own color. Duplicate a page, close it, or open the same ones at the next start.
-
-**Two servers side by side.** The left side can show another server instead of your computer. Files go from one to the other without being written on your disk, or with a copy on one page and a paste on another.
-
-**Deletions you can undo.** What you delete on a server moves to a hidden bin, and one click brings it back. If the server refuses a bin, the app says so and asks first.
-
-**Live folder.** Choose a folder of your computer: each file you save in it goes to the server at once.
-
-**Transfers that finish.** Several files at once, pause, resume after a cut, a speed limit, and a question before anything is replaced. If you want, each file is compared on both sides with SHA-256, on the servers that can do it.
-
-**Edit on the server.** Here, with colors and the previous versions one click away, or in your own program: each save goes back to the server. You are warned if someone else changed the file.
-
-**Tools for many files.** A gallery with the pictures, renaming with a preview, search with hidden files included, comparison of both sides, space used, favorites.
-
-**Simple to start.** Choose "Website", "SSH server", "Console" or "NAS", paste an address, or let the app find the devices of your home network. Servers saved in FileZilla or in `~/.ssh/config` can be imported.
-
-**Safe by default.** Encryption is tried first, and nothing goes out in clear without your yes. A new certificate or SSH key is always shown. SSH agents and servers behind another one are supported. On computers, passwords live in the keychain of the system.
-
-English and French, light and dark. No account and no tracking.
+### In pictures
 
 | Gallery                                 | On a phone                            |
 | --------------------------------------- | ------------------------------------- |
@@ -55,23 +125,24 @@ English and French, light and dark. No account and no tracking.
 
 ## Install
 
-Get the file for your system from the [latest release](https://github.com/Rival99900/RivFTPUltra/releases/latest). While a release is being built, its files appear one after the other.
+Get the file for your system from the [latest release](https://github.com/Rival99900/RivFTPUltra/releases/latest). While a release is being built, its files appear one after the other. Each name starts with the version, such as `RivFTPUltra-1.0.0-Windows-Setup.exe`.
 
-| System                   | File                                   | Updates                    |
-| ------------------------ | -------------------------------------- | -------------------------- |
-| Windows 10 and 11        | `win-x64-setup.exe`                    | By themselves              |
-| Windows, portable        | `win-x64-portable.exe`                 | The app tells you          |
-| Linux                    | `linux-x86_64.AppImage`                | By themselves              |
-| Debian, Ubuntu           | `linux-amd64.deb`                      | The app tells you          |
-| Chromebook, Raspberry Pi | `linux-amd64.deb` or `linux-arm64.deb` | The app tells you          |
-| macOS 11 and later       | `mac-universal.dmg` (Intel and Apple)  | By themselves              |
-| Android 8 and later      | `android.apk`                          | The app tells you          |
-| iPhone and iPad, iOS 15  | `ios.ipa`                              | With SideStore or AltStore |
+| System                       | File                                 | Updates                    |
+| ---------------------------- | ------------------------------------ | -------------------------- |
+| Windows 10 and 11            | `…-Windows-Setup.exe`                | By themselves              |
+| Windows, portable            | `…-Windows-Portable.exe`             | The app tells you          |
+| Linux                        | `…-Linux.AppImage`                   | By themselves              |
+| Ubuntu, Debian, Mint         | `…-Ubuntu-Debian-Chromebook-x64.deb` | The app tells you          |
+| Chromebook, Intel or AMD     | `…-Ubuntu-Debian-Chromebook-x64.deb` | The app tells you          |
+| Chromebook ARM, Raspberry Pi | `…-Chromebook-RaspberryPi-arm64.deb` | The app tells you          |
+| macOS 11 and later           | `…-macOS.dmg` (Intel and Apple)      | By themselves              |
+| Android 8 and later          | `…-Android.apk`                      | The app tells you          |
+| iPhone and iPad, iOS 15      | `…-iPhone-iPad.ipa`                  | With SideStore or AltStore |
 
 - **Windows** may say that the publisher is unknown: choose _More info_, then _Run anyway_.
 - **macOS** blocks the first start, because the app is not signed by a paid Apple account: open _System Settings_, _Privacy & Security_, then _Open Anyway_.
 - **AppImage:** allow it to run with `chmod +x`, then open it.
-- **Chromebook:** turn on _Linux_ in the settings, then double-click the `.deb`. Most have an Intel or AMD processor (`amd64`), the others need `arm64`.
+- **Chromebook:** turn on _Linux_ in the settings, then double-click the `.deb`. Most have an Intel or AMD processor (`x64`), the others need `arm64`.
 - **Android** asks if you allow apps from your browser. The app then asks for access to your files, to show and fill your folders.
 
 ### iPhone and iPad
@@ -97,6 +168,9 @@ https://github.com/Rival99900/RivFTPUltra/releases/latest/download/altstore-sour
 
 ## Shortcuts
 
+<details>
+<summary>Show the shortcuts</summary>
+
 | Keys                                                                                     | Action                             |
 | ---------------------------------------------------------------------------------------- | ---------------------------------- |
 | <kbd>Ctrl</kbd> <kbd>K</kbd>                                                             | Find an action                     |
@@ -107,6 +181,10 @@ https://github.com/Rival99900/RivFTPUltra/releases/latest/download/altstore-sour
 | <kbd>Enter</kbd>, <kbd>Backspace</kbd>, <kbd>Ctrl</kbd> <kbd>L</kbd>                     | Open, go up, go to a folder        |
 | <kbd>F2</kbd>, <kbd>Delete</kbd>, <kbd>Shift</kbd> <kbd>Delete</kbd>                     | Rename, delete, delete for good    |
 | <kbd>Ctrl</kbd> <kbd>H</kbd>, <kbd>F5</kbd>                                              | Show or hide hidden files, refresh |
+
+On a Mac, <kbd>⌘</kbd> takes the place of <kbd>Ctrl</kbd>.
+
+</details>
 
 ## Build it
 
@@ -142,7 +220,10 @@ The lab runs vsftpd (with and without encryption), ProFTPD, Pure-FTPd, OpenSSH a
 
 ### Releases
 
-Push a tag such as `v0.1.0`. The first system that is ready creates the release, and the others add their files when they are done. When GitHub has no Mac to give, the jobs that wait are asked again, up to 50 times. The [Release workflow](.github/workflows/release.yml) needs four secrets:
+<details>
+<summary>How a version is published</summary>
+
+Push a tag such as `v1.0.0`. The first system that is ready creates the release, and the others add their files when they are done. When GitHub has no Mac to give, the jobs that wait are asked again, up to 50 times. The [Release workflow](.github/workflows/release.yml) needs four secrets:
 
 | Secret                               | Content                        |
 | ------------------------------------ | ------------------------------ |
@@ -152,6 +233,18 @@ Push a tag such as `v0.1.0`. The first system that is ready creates the release,
 | `ANDROID_KEYSTORE_PASSWORD`          | Its password                   |
 
 Keep both keys: without them, installed copies refuse the next versions.
+
+</details>
+
+## Support
+
+<div align="center">
+
+RivFTPUltra is free, open source and without ads. If it saves you time, a coffee helps it go further.<br>A star on this page or a [report of what goes wrong](https://github.com/Rival99900/RivFTPUltra/issues) helps too.
+
+<a href="https://ko-fi.com/rival960"><img src="assets/kofi-en.webp" height="44" alt="Support me on Ko-fi"></a>
+
+</div>
 
 ## License
 

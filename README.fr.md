@@ -1,18 +1,108 @@
 <div align="center">
 
-<img src="assets/logo.svg" width="112" alt="Logo de RivFTPUltra">
+<img src="assets/logo.svg" width="128" alt="Logo de RivFTPUltra">
 
 # RivFTPUltra
 
-Un client FTP, FTPS et SFTP moderne pour ordinateurs et téléphones, qui montre les fichiers que les autres logiciels ratent.
+**Un client FTP, FTPS et SFTP moderne pour ordinateurs et téléphones,**<br>**qui montre les fichiers que les autres logiciels ratent.**
 
-[English](README.md) | Français
+<a href="https://github.com/Rival99900/RivFTPUltra/releases/latest"><img src="https://img.shields.io/github/v/release/Rival99900/RivFTPUltra?style=flat-square&color=0b7791&labelColor=0b2e3a&label=version" alt="Version"></a>
+<a href="https://github.com/Rival99900/RivFTPUltra/releases"><img src="https://img.shields.io/github/downloads/Rival99900/RivFTPUltra/total?style=flat-square&color=0b7791&labelColor=0b2e3a&label=t%C3%A9l%C3%A9chargements" alt="Téléchargements"></a>
+<a href="https://github.com/Rival99900/RivFTPUltra/actions/workflows/tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/Rival99900/RivFTPUltra/tests.yml?branch=main&style=flat-square&labelColor=0b2e3a&label=tests" alt="Tests"></a>
+<a href="#installer"><img src="https://img.shields.io/badge/syst%C3%A8mes-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20iOS-0b7791?style=flat-square&labelColor=0b2e3a" alt="Windows, macOS, Linux, Android, iOS"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-0b7791?style=flat-square&labelColor=0b2e3a" alt="Licence MIT"></a>
 
-![Deux serveurs côte à côte dans RivFTPUltra](docs/images/main-fr.webp)
+<a href="#fonctions">Fonctions</a>&nbsp; · &nbsp;<a href="#installer">Télécharger</a>&nbsp; · &nbsp;<a href="#bon-à-savoir">Bon à savoir</a>&nbsp; · &nbsp;<a href="#le-construire">Le construire</a>&nbsp; · &nbsp;<a href="#soutenir">Soutenir</a>
+
+<a href="README.md">English</a>&nbsp; · &nbsp;Français
+
+<img src="docs/images/main-fr.webp" alt="Deux serveurs côte à côte dans RivFTPUltra">
+
+<a href="https://ko-fi.com/rival960"><img src="assets/kofi-fr.webp" height="44" alt="Me soutenir sur Ko-fi"></a>
 
 </div>
 
-## Pourquoi un autre client FTP ?
+## Fonctions
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**Plusieurs pages, comme un navigateur**
+
+Une page par serveur, avec sa couleur. Dupliquez une page, fermez-la, ou retrouvez les mêmes au prochain démarrage.
+
+</td>
+<td width="50%" valign="top">
+
+**Deux serveurs côte à côte**
+
+Le côté gauche peut montrer un autre serveur à la place de votre ordinateur. Les fichiers vont de l’un à l’autre sans être écrits sur votre disque, ou avec un copier sur une page et un coller sur une autre.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**Des suppressions qui s’annulent**
+
+Ce que vous supprimez sur un serveur va dans une corbeille cachée, et un clic le ramène. Si le serveur refuse la corbeille, l’application le dit et demande d’abord.
+
+</td>
+<td width="50%" valign="top">
+
+**Dossier en direct**
+
+Choisissez un dossier de votre ordinateur : chaque fichier que vous y enregistrez part aussitôt sur le serveur.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**Des transferts qui vont au bout**
+
+Plusieurs fichiers à la fois, pause, reprise après une coupure, limite de vitesse, et une question avant de remplacer quoi que ce soit. Si vous le voulez, chaque fichier est comparé des deux côtés avec SHA-256, sur les serveurs qui savent le faire.
+
+</td>
+<td width="50%" valign="top">
+
+**Modifier sur le serveur**
+
+Ici, avec des couleurs et les versions précédentes à un clic, ou dans votre propre logiciel : chaque enregistrement repart sur le serveur. Vous êtes prévenu si quelqu’un d’autre a changé le fichier.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**Des outils pour beaucoup de fichiers**
+
+Une galerie avec les images, le renommage avec aperçu, la recherche avec les fichiers cachés, la comparaison des deux côtés, la place occupée, les favoris.
+
+</td>
+<td width="50%" valign="top">
+
+**Simple pour commencer**
+
+Choisissez « Site web », « Serveur SSH », « Console » ou « NAS », collez une adresse, ou laissez l’application trouver les appareils de votre réseau. Les serveurs de FileZilla ou de `~/.ssh/config` peuvent être importés.
+
+</td>
+</tr>
+<tr>
+<td colspan="2" valign="top">
+
+**Sûr par défaut**
+
+Le chiffrement est essayé en premier, et rien ne part en clair sans votre accord. Un nouveau certificat ou une nouvelle clé SSH est toujours montré. Les agents SSH et les serveurs placés derrière un autre sont gérés. Sur ordinateur, les mots de passe vivent dans le trousseau du système.
+
+</td>
+</tr>
+</table>
+
+Anglais et français, clair et sombre. Pas de compte, pas de pistage.
+
+### Les fichiers cachés
 
 Le FTP n’a jamais défini ce qu’est un fichier caché. Chaque serveur cache ce qu’il veut, à sa façon, et la plupart des logiciels ne demandent qu’une fois. RivFTPUltra demande de toutes les façons qu’il connaît, compare les réponses, et marque en ambre ce qui avait été omis.
 
@@ -25,27 +115,7 @@ Le FTP n’a jamais défini ce qu’est un fichier caché. Chaque serveur cache 
 
 Il travaille avec les droits de votre compte. Ce que le serveur interdit reste fermé, et l’application vous le dit clairement.
 
-## Ce qu’il fait
-
-**Plusieurs pages, comme un navigateur.** Une page par serveur, avec sa couleur. Dupliquez une page, fermez-la, ou retrouvez les mêmes au prochain démarrage.
-
-**Deux serveurs côte à côte.** Le côté gauche peut montrer un autre serveur à la place de votre ordinateur. Les fichiers vont de l’un à l’autre sans être écrits sur votre disque, ou avec un copier sur une page et un coller sur une autre.
-
-**Des suppressions qui s’annulent.** Ce que vous supprimez sur un serveur va dans une corbeille cachée, et un clic le ramène. Si le serveur refuse la corbeille, l’application le dit et demande d’abord.
-
-**Dossier en direct.** Choisissez un dossier de votre ordinateur : chaque fichier que vous y enregistrez part aussitôt sur le serveur.
-
-**Des transferts qui vont au bout.** Plusieurs fichiers à la fois, pause, reprise après une coupure, limite de vitesse, et une question avant de remplacer quoi que ce soit. Si vous le voulez, chaque fichier est comparé des deux côtés avec SHA-256, sur les serveurs qui savent le faire.
-
-**Modifier sur le serveur.** Ici, avec des couleurs et les versions précédentes à un clic, ou dans votre propre logiciel : chaque enregistrement repart sur le serveur. Vous êtes prévenu si quelqu’un d’autre a changé le fichier.
-
-**Des outils pour beaucoup de fichiers.** Une galerie avec les images, le renommage avec aperçu, la recherche avec les fichiers cachés, la comparaison des deux côtés, la place occupée, les favoris.
-
-**Simple pour commencer.** Choisissez « Site web », « Serveur SSH », « Console » ou « NAS », collez une adresse, ou laissez l’application trouver les appareils de votre réseau. Les serveurs de FileZilla ou de `~/.ssh/config` peuvent être importés.
-
-**Sûr par défaut.** Le chiffrement est essayé en premier, et rien ne part en clair sans votre accord. Un nouveau certificat ou une nouvelle clé SSH est toujours montré. Les agents SSH et les serveurs placés derrière un autre sont gérés. Sur ordinateur, les mots de passe vivent dans le trousseau du système.
-
-Anglais et français, clair et sombre. Pas de compte, pas de pistage.
+### En images
 
 | Galerie                                 | Sur un téléphone                        |
 | --------------------------------------- | --------------------------------------- |
@@ -55,23 +125,24 @@ Anglais et français, clair et sombre. Pas de compte, pas de pistage.
 
 ## Installer
 
-Prenez le fichier de votre système dans la [dernière version](https://github.com/Rival99900/RivFTPUltra/releases/latest). Pendant la fabrication d’une version, ses fichiers arrivent l’un après l’autre.
+Prenez le fichier de votre système dans la [dernière version](https://github.com/Rival99900/RivFTPUltra/releases/latest). Pendant la fabrication d’une version, ses fichiers arrivent l’un après l’autre. Chaque nom commence par la version, comme `RivFTPUltra-1.0.0-Windows-Setup.exe`.
 
-| Système                  | Fichier                                | Mises à jour                |
-| ------------------------ | -------------------------------------- | --------------------------- |
-| Windows 10 et 11         | `win-x64-setup.exe`                    | Toutes seules               |
-| Windows, portable        | `win-x64-portable.exe`                 | L’application vous prévient |
-| Linux                    | `linux-x86_64.AppImage`                | Toutes seules               |
-| Debian, Ubuntu           | `linux-amd64.deb`                      | L’application vous prévient |
-| Chromebook, Raspberry Pi | `linux-amd64.deb` ou `linux-arm64.deb` | L’application vous prévient |
-| macOS 11 et plus récent  | `mac-universal.dmg` (Intel et Apple)   | Toutes seules               |
-| Android 8 et plus récent | `android.apk`                          | L’application vous prévient |
-| iPhone et iPad, iOS 15   | `ios.ipa`                              | Avec SideStore ou AltStore  |
+| Système                      | Fichier                              | Mises à jour                |
+| ---------------------------- | ------------------------------------ | --------------------------- |
+| Windows 10 et 11             | `…-Windows-Setup.exe`                | Toutes seules               |
+| Windows, portable            | `…-Windows-Portable.exe`             | L’application vous prévient |
+| Linux                        | `…-Linux.AppImage`                   | Toutes seules               |
+| Ubuntu, Debian, Mint         | `…-Ubuntu-Debian-Chromebook-x64.deb` | L’application vous prévient |
+| Chromebook, Intel ou AMD     | `…-Ubuntu-Debian-Chromebook-x64.deb` | L’application vous prévient |
+| Chromebook ARM, Raspberry Pi | `…-Chromebook-RaspberryPi-arm64.deb` | L’application vous prévient |
+| macOS 11 et plus récent      | `…-macOS.dmg` (Intel et Apple)       | Toutes seules               |
+| Android 8 et plus récent     | `…-Android.apk`                      | L’application vous prévient |
+| iPhone et iPad, iOS 15       | `…-iPhone-iPad.ipa`                  | Avec SideStore ou AltStore  |
 
 - **Windows** peut dire que l’éditeur est inconnu : choisissez _Informations complémentaires_, puis _Exécuter quand même_.
 - **macOS** bloque le premier démarrage, car l’application n’est pas signée par un compte Apple payant : ouvrez _Réglages Système_, _Confidentialité et sécurité_, puis _Ouvrir quand même_.
 - **AppImage :** autorisez-la à s’exécuter avec `chmod +x`, puis ouvrez-la.
-- **Chromebook :** activez _Linux_ dans les paramètres, puis double-cliquez sur le `.deb`. La plupart ont un processeur Intel ou AMD (`amd64`), les autres prennent `arm64`.
+- **Chromebook :** activez _Linux_ dans les paramètres, puis double-cliquez sur le `.deb`. La plupart ont un processeur Intel ou AMD (`x64`), les autres prennent `arm64`.
 - **Android** demande si vous autorisez les applications venues de votre navigateur. L’application demande ensuite l’accès à vos fichiers, pour montrer et remplir vos dossiers.
 
 ### iPhone et iPad
@@ -97,6 +168,9 @@ https://github.com/Rival99900/RivFTPUltra/releases/latest/download/altstore-sour
 
 ## Raccourcis
 
+<details>
+<summary>Voir les raccourcis</summary>
+
 | Touches                                                                                  | Action                                              |
 | ---------------------------------------------------------------------------------------- | --------------------------------------------------- |
 | <kbd>Ctrl</kbd> <kbd>K</kbd>                                                             | Trouver une action                                  |
@@ -107,6 +181,10 @@ https://github.com/Rival99900/RivFTPUltra/releases/latest/download/altstore-sour
 | <kbd>Entrée</kbd>, <kbd>Retour arrière</kbd>, <kbd>Ctrl</kbd> <kbd>L</kbd>               | Ouvrir, remonter, aller à un dossier                |
 | <kbd>F2</kbd>, <kbd>Suppr</kbd>, <kbd>Maj</kbd> <kbd>Suppr</kbd>                         | Renommer, supprimer, supprimer définitivement       |
 | <kbd>Ctrl</kbd> <kbd>H</kbd>, <kbd>F5</kbd>                                              | Afficher ou masquer les fichiers cachés, actualiser |
+
+Sur un Mac, <kbd>⌘</kbd> prend la place de <kbd>Ctrl</kbd>.
+
+</details>
 
 ## Le construire
 
@@ -142,7 +220,10 @@ Le laboratoire lance vsftpd (avec et sans chiffrement), ProFTPD, Pure-FTPd, Open
 
 ### Versions
 
-Poussez un tag comme `v0.1.0`. Le premier système prêt crée la version, et les autres y ajoutent leurs fichiers dès qu’ils ont fini. Quand GitHub n’a pas de Mac à prêter, les tâches qui attendent sont redemandées, jusqu’à 50 fois. Le [workflow Release](.github/workflows/release.yml) demande quatre secrets :
+<details>
+<summary>Comment une version est publiée</summary>
+
+Poussez un tag comme `v1.0.0`. Le premier système prêt crée la version, et les autres y ajoutent leurs fichiers dès qu’ils ont fini. Quand GitHub n’a pas de Mac à prêter, les tâches qui attendent sont redemandées, jusqu’à 50 fois. Le [workflow Release](.github/workflows/release.yml) demande quatre secrets :
 
 | Secret                               | Contenu                           |
 | ------------------------------------ | --------------------------------- |
@@ -152,6 +233,18 @@ Poussez un tag comme `v0.1.0`. Le premier système prêt crée la version, et le
 | `ANDROID_KEYSTORE_PASSWORD`          | Son mot de passe                  |
 
 Gardez bien les deux clés : sans elles, les copies installées refusent les versions suivantes.
+
+</details>
+
+## Soutenir
+
+<div align="center">
+
+RivFTPUltra est gratuit, open source et sans publicité. S’il vous fait gagner du temps, un café l’aide à aller plus loin.<br>Une étoile sur cette page ou un [signalement de ce qui ne va pas](https://github.com/Rival99900/RivFTPUltra/issues) aide aussi.
+
+<a href="https://ko-fi.com/rival960"><img src="assets/kofi-fr.webp" height="44" alt="Me soutenir sur Ko-fi"></a>
+
+</div>
 
 ## Licence
 
