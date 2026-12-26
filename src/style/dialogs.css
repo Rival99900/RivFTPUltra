@@ -234,6 +234,7 @@ select.versions {
 }
 
 input.octal {
+  flex: none;
   width: 74px;
   text-align: center;
   font-weight: 650;
@@ -302,9 +303,13 @@ input.octal {
     background: var(--water-soft);
   }
 
-  :last-child {
+  > :last-child {
     text-align: right;
     color: var(--ink-2);
+  }
+
+  .tag {
+    margin-left: 8px;
   }
 }
 
@@ -541,5 +546,127 @@ section > .line {
   pre {
     margin-top: 10px;
     white-space: pre;
+  }
+}
+
+/* Everything known about an item. */
+.about-item {
+  align-items: baseline;
+
+  small {
+    margin-left: 10px;
+    color: var(--ink-2);
+  }
+
+  progress {
+    width: 100%;
+  }
+
+  .busy {
+    opacity: 0.6;
+  }
+}
+
+.with-button {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+
+  code {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .round {
+    margin: -6px 0;
+  }
+}
+
+.info-list {
+  display: grid;
+  gap: 5px;
+  max-height: 220px;
+  overflow: auto;
+  list-style: none;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+
+  .title {
+    color: var(--ink-2);
+    font-size: 13px;
+  }
+}
+
+.fields-table {
+  align-content: start;
+  padding: 12px 14px;
+  overflow: auto;
+}
+
+.options {
+  flex-wrap: wrap;
+
+  .check {
+    flex: none;
+  }
+
+  input:not([type]) {
+    flex: 1 1 200px;
+    min-width: 0;
+  }
+}
+
+/* The folders of a console, by what they hold. */
+.spots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr));
+  gap: 8px;
+  margin: 8px 0 6px;
+}
+
+.spot {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 8px;
+  border-radius: 12px;
+  background: var(--bank-2);
+
+  &:hover {
+    background: var(--water-soft);
+  }
+
+  > button:first-child {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    flex: 1;
+    min-width: 0;
+    padding: 12px 6px 12px 14px;
+    border-radius: 12px;
+    text-align: left;
+
+    .icon {
+      flex: none;
+      color: var(--water);
+    }
+
+    > span {
+      min-width: 0;
+    }
+
+    strong,
+    small {
+      display: block;
+    }
+
+    small {
+      color: var(--ink-2);
+    }
   }
 }

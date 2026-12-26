@@ -1,23 +1,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
-import type { Page } from '@playwright/test';
-import { expect, test, workFolder } from './person';
-
-/** The parts whose content is wider than the room they have, with no way to scroll to it. */
-const tooWide = (page: Page) =>
-  page.evaluate(() =>
-    [...document.querySelectorAll('body *')]
-      .filter((box) => {
-        const { overflowX, textOverflow, display } = getComputedStyle(box);
-        if (display === 'none' || display === 'inline' || box.closest('svg, input, .cm-editor, .stream'))
-          return false;
-        if (['auto', 'scroll'].includes(overflowX) || textOverflow === 'ellipsis') return false;
-        return box.clientWidth > 0 && box.scrollWidth > box.clientWidth + 1;
-      })
-      .map((box) => `${box.tagName}.${box.className} ${box.scrollWidth} > ${box.clientWidth}`),
-  );
+import { expect, test, tooWide, workFolder } from './person';
 
 /** Every dialog that can be opened from a page. */
-const dialogs = ['Search', 'Compare', 'usage', 'server'];
+const dialogs = ['Search', 'Hidden files', 'Compare', 'usage', 'server'];
 
 for (const [size, width, height] of [
   ['the smallest window', 900, 560],

@@ -37,14 +37,7 @@ it('explains every error the engine can send', () => {
     if (file === 'error.rs') for (const [, code] of source.matchAll(/=> "(\w+)"/g)) codes.add(code);
   }
   // Handled by their own screens, or impossible from the interface.
-  for (const code of [
-    'cancelled',
-    'plain_only',
-    'changed_on_server',
-    'bad_request',
-    'no_session',
-    'bad_file',
-  ])
+  for (const code of ['cancelled', 'plain_only', 'changed_on_server', 'bad_request', 'bad_file'])
     codes.delete(code);
   expect(codes.size).toBeGreaterThan(25);
   for (const code of codes) expect(en, code).toHaveProperty(`err_${code}`);

@@ -12,6 +12,7 @@ import { exactAnswer, explain, useText } from '../i18n';
 import type { Key } from '../i18n/en';
 import {
   allEntries,
+  careful,
   connect,
   copyPath,
   create,
@@ -20,21 +21,24 @@ import {
   favoritesOf,
   go,
   goUp,
+  isConsole,
   label,
   linkOf,
   load,
   openEntry,
+  openOutside,
   openTrash,
   paste,
   remove,
   rename,
   take,
   targets,
+  titleOf,
   toggleFavorite,
   transferSelection,
+  travel,
 } from '../lib/actions';
 import { beginDrag } from '../lib/drag';
-import { call } from '../lib/engine';
 import {
   baseName,
   crumbs,
@@ -45,6 +49,7 @@ import {
   joinPath,
   parentPath,
   sortEntries,
+  titleId,
   type SortKey,
 } from '../lib/format';
 import {
@@ -82,9 +87,11 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
   const focused = useStore((state) => state.side === bank);
   const mobile = useStore((state) => state.mobile);
   const clipboard = useStore((state) => state.clipboard);
+  const titles = useStore((state) => state.titles);
   const pane = tab[side];
   const { session } = tab;
   const remote = side === 'remote';
+  const onConsole = remote && isConsole(tab.id);
   const list = useRef<HTMLDivElement>(null);
   const [scroll, setScroll] = useState(0);
   const [box, setBox] = useState({ width: 500, height: 600 });
@@ -98,10 +105,14 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
   const rows = useMemo(() => {
     const text = pane.filter.toLowerCase();
     const seen = all.filter(
-      (entry) => (pane.hidden || !entry.hidden) && entry.name.toLowerCase().includes(text),
+      (entry) =>
+        (pane.hidden || !entry.hidden) &&
+        // A game is found by its name as well as by its number.
+        (entry.name.toLowerCase().includes(text) ||
+          titleOf(titles, pane.path, entry.name)?.toLowerCase().includes(text)),
     );
     return sortEntries(seen, pane.sort, pane.ascending);
-  }, [all, pane.filter, pane.hidden, pane.sort, pane.ascending]);
+  }, [all, titles, pane.path, pane.filter, pane.hidden, pane.sort, pane.ascending]);
 
   const gallery = pane.view === 'gallery';
   const across = gallery ? Math.max(1, Math.floor((box.width - 16) / TILE.width)) : 1;
@@ -173,17 +184,28 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
     openMenu(event, entry ? itemMenu(targets(tab.id, side)) : folderMenu());
   };
 
-  const folderMenu = (): Items => [
+  const newItems = (): Items => [
     { label: t('newFolder'), run: () => create(tab.id, side, 'folder') },
-    ...(remote ? [{ label: t('newFile'), run: () => create(tab.id, side, 'file') }] : []),
+    { label: t('newFile'), run: () => create(tab.id, side, 'file') },
     ...(clipboard ? [{ label: t('paste'), shortcut: 'Ctrl V', run: () => paste(tab.id, side) }] : []),
+  ];
+
+  const folderMenu = (): Items => [
+    ...newItems(),
     null,
     { label: t('refresh'), shortcut: 'F5', run: () => void load(tab.id, side) },
     { label: t('goTo'), shortcut: 'Ctrl L', run: askPath },
     { label: t('copyPath'), run: () => void copyPath(pane.path) },
+    ...(pane.future.length > 0
+      ? [{ label: t('forward'), shortcut: 'Alt →', run: () => travel(tab.id, side, 'forward') }]
+      : []),
     ...(remote
       ? [
           null,
+          {
+            label: t('findHidden'),
+            run: () => openDialog({ kind: 'search', tab: tab.id, hidden: true }),
+          },
           { label: t('deepLook'), run: () => openDialog({ kind: 'deepLook', tab: tab.id }) },
           { label: t('openTrash'), run: () => void openTrash(tab.id) },
         ]
@@ -201,20 +223,18 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
       ...(one ? [{ label: t(file ? 'view' : 'open'), shortcut: '⏎', run: () => void openEntry(one) }] : []),
       ...(outside && remote ? [{ label: t('editOutside'), run: () => void editOutside(file) }] : []),
       ...(outside && !remote
-        ? [{ label: t('openWithSystem'), run: () => void call('local.open', { path: file.path }) }]
+        ? [{ label: t('openWithSystem'), run: () => void openOutside({ path: file.path }) }]
         : []),
       ...(link
         ? [
-            { label: t('openLink'), run: () => void call('link.open', { url: link }) },
+            { label: t('openLink'), run: () => void openOutside({ url: link }) },
             { label: t('copyLink'), run: () => void copyPath(link) },
           ]
         : []),
       null,
       { label: t('copy'), shortcut: 'Ctrl C', run: () => take(chosen, false) },
       { label: t('cut'), shortcut: 'Ctrl X', run: () => take(chosen, true) },
-      ...(remote && session.info.canCopy && allFiles
-        ? [{ label: t('duplicate'), run: () => void duplicate(chosen) }]
-        : []),
+      ...(!remote || allFiles ? [{ label: t('duplicate'), run: () => void duplicate(chosen) }] : []),
       ...(one ? [{ label: t('copyPath'), run: () => void copyPath(one.path) }] : []),
       null,
       one
@@ -224,16 +244,21 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
         ? [
             {
               label: t('changeRights'),
-              run: () => openDialog({ kind: 'rights', tab: tab.id, targets: chosen }),
+              run: () => careful(chosen, () => openDialog({ kind: 'rights', tab: tab.id, targets: chosen })),
             },
           ]
         : []),
       { label: t('delete'), shortcut: t('keyDelete'), danger: true, run: () => remove(chosen) },
+      null,
+      { label: t('info'), shortcut: 'Alt ⏎', run: () => showInfo(chosen) },
     ];
   };
 
   const renameMany = (chosen: ReturnType<typeof targets>) =>
-    openDialog({ kind: 'batch', tab: tab.id, targets: chosen });
+    careful(chosen, () => openDialog({ kind: 'batch', tab: tab.id, targets: chosen }));
+
+  const showInfo = (chosen: ReturnType<typeof targets>) =>
+    openDialog({ kind: 'info', tab: tab.id, targets: chosen });
 
   /** What the left bank shows: this computer, or a server that is open or saved. */
   const sourceMenu = (): Items => {
@@ -305,12 +330,20 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
     const control = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
     const chosen = () => targets(tab.id, side);
-    if (event.key in steps && rows.length > 0) {
+    if (event.altKey && event.key === 'ArrowLeft') travel(tab.id, side, 'back');
+    else if (event.altKey && event.key === 'ArrowRight') travel(tab.id, side, 'forward');
+    else if (event.altKey && event.key === 'ArrowUp') goUp(tab.id, side);
+    else if (event.altKey && event.key === 'Enter' && chosen().length > 0) showInfo(chosen());
+    else if (event.key in steps && rows.length > 0) {
       const next = rows[Math.min(rows.length - 1, Math.max(0, steps[event.key]))];
       select(next, { ...plainClick, shiftKey: event.shiftKey });
     } else if (event.key === 'Enter' && control) transferSelection(page.id, bank);
     else if (event.key === 'Enter' && index >= 0) void openEntry(target(rows[index]));
-    else if (event.key === 'Backspace') goUp(tab.id, side);
+    else if (event.key === ' ' && index >= 0) {
+      // A glance: the content of a file, or the weight of a folder.
+      if (isFolder(rows[index])) showInfo([target(rows[index])]);
+      else void openEntry(target(rows[index]));
+    } else if (event.key === 'Backspace') goUp(tab.id, side);
     else if (event.key === 'F2' && chosen().length > 1) renameMany(chosen());
     else if (event.key === 'F2' && index >= 0) rename(target(rows[index]));
     else if (event.key === 'Delete') remove(chosen(), event.shiftKey);
@@ -386,6 +419,11 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
     <section
       className={`pane ${side} bank-${bank}${focused ? ' focused' : ''}`}
       onPointerDown={() => set({ side: bank })}
+      onMouseUp={(event) => {
+        // The two buttons on the side of a mouse.
+        if (event.button === 3) travel(tab.id, side, 'back');
+        if (event.button === 4) travel(tab.id, side, 'forward');
+      }}
       data-bank={bank}
       style={remote && session.profile.color ? { '--mark': session.profile.color } : undefined}
     >
@@ -434,6 +472,15 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
       <div className="path">
         <button
           className="round"
+          aria-label={t('goBack')}
+          title={`${t('goBack')} (Alt ←)`}
+          disabled={pane.past.length === 0}
+          onClick={() => travel(tab.id, side, 'back')}
+        >
+          <Icon name="left" />
+        </button>
+        <button
+          className="round"
           aria-label={t('up')}
           title={t('up')}
           disabled={parentPath(side, pane.path) === null}
@@ -465,7 +512,10 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
           aria-haspopup="menu"
           title={t('moreActions')}
           onClick={(event) =>
-            openMenu(event, chosen.length > 0 ? itemMenu(targets(tab.id, side)) : folderMenu())
+            openMenu(
+              event,
+              chosen.length > 0 ? [...itemMenu(targets(tab.id, side)), null, ...newItems()] : folderMenu(),
+            )
           }
         >
           <Icon name="dots" />
@@ -573,6 +623,7 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
               const top = Math.floor(index / across) * step;
               const width = 100 / across;
               const folder = isFolder(entry);
+              const title = titleOf(titles, pane.path, entry.name);
               const kind = `${entry.hidden ? ' hidden-item' : ''}${pane.focus === entry.name ? ' at' : ''}`;
               return (
                 <div
@@ -600,17 +651,27 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
                   }}
                 >
                   {gallery && (
-                    <Thumb entry={entry} path={target(entry).path} session={remote ? tab.id : null} />
+                    <Thumb
+                      entry={entry}
+                      path={target(entry).path}
+                      session={remote ? tab.id : null}
+                      game={onConsole ? titleId(entry.name) : null}
+                    />
                   )}
                   <span className="col-name">
                     {!gallery && <FileIcon entry={entry} />}
-                    <span className="cut">{entry.name}</span>
+                    <span className="cut" title={gallery && title ? entry.name : undefined}>
+                      {(gallery && title) || entry.name}
+                    </span>
+                    {!gallery && title && <span className="title cut">{title}</span>}
                     {!gallery && entry.target && <span className="to cut">{entry.target}</span>}
                     {!gallery && entry.hidden && entry.hidden !== 'dot' && (
                       <span className="tag">{t(`tag_${entry.hidden}` as Key)}</span>
                     )}
                   </span>
-                  <span className="col-size">{folder ? '' : formatSize(entry.size, lang)}</span>
+                  <span className="col-size">
+                    {folder || entry.hidden === 'closed' ? '' : formatSize(entry.size, lang)}
+                  </span>
                   {!gallery && <span className="col-mtime">{formatDate(entry.mtime, lang)}</span>}
                   {!gallery && remote && <span className="col-mode">{formatMode(entry.mode)}</span>}
                 </div>
@@ -622,8 +683,8 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
 
       <footer className="pane-foot">
         <span className="cut">
-          {chosen.length === 1 && isFolder(chosen[0])
-            ? t('selectedFolder')
+          {chosen.length > 0 && chosen.every(isFolder)
+            ? t('selectedFolder', { count: chosen.length })
             : chosen.length > 0
               ? t('selected', { count: chosen.length, size: chosenSize })
               : t('items', { count: rows.length })}

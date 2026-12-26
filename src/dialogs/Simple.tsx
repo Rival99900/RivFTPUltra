@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useText } from '../i18n';
 import type { Key } from '../i18n/en';
 import { call } from '../lib/engine';
-import { complain, load } from '../lib/actions';
+import { changeRights, complain } from '../lib/actions';
 import { formatDate, formatMode, isFolder } from '../lib/format';
 import { closeDialog, useStore, type Dialog } from '../lib/store';
 import { Modal } from './Modal';
@@ -130,7 +130,9 @@ export function Identity({ dialog }: { dialog: Of<'identity'> }) {
 
 export function Rights({ dialog }: { dialog: Of<'rights'> }) {
   const t = useText();
-  const { targets, tab } = dialog;
+  const { targets } = dialog;
+  const [reach, setReach] = useState('chosen');
+  const folders = targets.some((target) => isFolder(target.entry));
   const [mode, setMode] = useState(targets[0].entry.mode ?? (isFolder(targets[0].entry) ? 0o755 : 0o644));
   const rows: [Key, number][] = [
     ['owner', 6],
@@ -152,9 +154,7 @@ export function Rights({ dialog }: { dialog: Of<'rights'> }) {
       size="medium"
       onSubmit={() => {
         closeDialog();
-        call('remote.chmod', { session: tab, paths: targets.map((target) => target.path), mode })
-          .catch(complain)
-          .finally(() => void load(tab, 'remote'));
+        void changeRights(targets, mode, reach);
       }}
     >
       <table className="rights">
@@ -202,6 +202,18 @@ export function Rights({ dialog }: { dialog: Of<'rights'> }) {
           {t('usualFolder')}
         </button>
       </div>
+      {folders && (
+        <label>
+          {t('reach')}
+          <select value={reach} onChange={(event) => setReach(event.target.value)}>
+            {(['chosen', 'all', 'files', 'folders'] as const).map((value) => (
+              <option key={value} value={value}>
+                {t(`reach_${value}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <footer>
         <button type="button" className="soft" onClick={closeDialog}>
           {t('cancel')}

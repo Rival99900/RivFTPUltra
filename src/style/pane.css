@@ -277,6 +277,17 @@
     flex-shrink: 3;
   }
 
+  /* The name of the game behind a number. */
+  .title {
+    color: var(--ink-2);
+    font-size: 13px;
+  }
+
+  /* The number of a game stays whole: its name gives way first. */
+  .cut:has(+ .title) {
+    flex-shrink: 0;
+  }
+
   &:hover {
     background: var(--bank-2);
   }

@@ -22,8 +22,17 @@ const types: Record<string, string> = {
 const seen = new Map<string, Promise<string | null>>();
 const KEPT = 600;
 
-async function shrink(session: string | null, path: string, type: string): Promise<string | null> {
-  const base64 = await call<string>('file.picture', { session, path });
+/** Reads a picture and makes it small. A game is known by its number, and the engine finds its icon. */
+async function shrink(
+  session: string | null,
+  path: string,
+  type: string,
+  game: string | null,
+): Promise<string | null> {
+  const base64 = await (game
+    ? call<string | null>('console.icon', { session, id: game })
+    : call<string>('file.picture', { session, path }));
+  if (!base64) return null;
   const image = new Image();
   image.src = `data:${type};base64,${base64}`;
   await image.decode();
@@ -37,15 +46,29 @@ async function shrink(session: string | null, path: string, type: string): Promi
   return canvas.toDataURL('image/webp', 0.8);
 }
 
-export function Thumb({ entry, path, session }: { entry: Entry; path: string; session: string | null }) {
+interface Props {
+  entry: Entry;
+  path: string;
+  session: string | null;
+  /** The number of the game that this folder belongs to. */
+  game?: string | null;
+}
+
+export function Thumb({ entry, path, session, game = null }: Props) {
   const box = useRef<HTMLSpanElement>(null);
   const [source, setSource] = useState<string | null>(null);
-  const type = entry.kind === 'file' ? types[entry.name.toLowerCase().split('.').pop() ?? ''] : undefined;
-  const key = [session, path, entry.mtime, entry.size].join('|');
+  const icon = entry.kind === 'dir' ? game : null;
+  const type = icon
+    ? types.png
+    : entry.kind === 'file'
+      ? types[entry.name.toLowerCase().split('.').pop() ?? '']
+      : undefined;
+  const key = icon ? `${session}|${icon}` : [session, path, entry.mtime, entry.size].join('|');
 
   useEffect(() => {
     setSource(null);
-    if (!type || entry.size === 0 || entry.size > LARGEST || !box.current) return;
+    if (!type || !box.current) return;
+    if (!icon && (entry.size === 0 || entry.size > LARGEST)) return;
     let here = true;
     // Only what is on screen is asked, and only when it stays there for a moment.
     let wait: ReturnType<typeof setTimeout>;
@@ -53,7 +76,7 @@ export function Thumb({ entry, path, session }: { entry: Entry; path: string; se
       clearTimeout(wait);
       if (!spot.isIntersecting) return;
       wait = setTimeout(() => {
-        const picture = seen.get(key) ?? shrink(session, path, type).catch(() => null);
+        const picture = seen.get(key) ?? shrink(session, path, type, icon).catch(() => null);
         seen.set(key, picture);
         if (seen.size > KEPT) seen.delete(seen.keys().next().value ?? '');
         void picture.then((url) => here && setSource(url));
@@ -65,7 +88,7 @@ export function Thumb({ entry, path, session }: { entry: Entry; path: string; se
       clearTimeout(wait);
       watch.disconnect();
     };
-  }, [key, type, entry.size, path, session]);
+  }, [key, type, entry.size, path, session, icon]);
 
   return (
     <span className="thumb" ref={box}>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { exactAnswer, explain, useText } from '../i18n';
 import type { Key } from '../i18n/en';
-import { clearJobs, controlJobs } from '../lib/actions';
+import { clearJobs, controlJobs, showJob } from '../lib/actions';
 import { formatDuration, formatSize } from '../lib/format';
 import { set, useStore } from '../lib/store';
 import { overall } from '../lib/taskbar';
@@ -143,6 +143,16 @@ function JobRow({ job }: { job: Job }) {
         {job.verified && <Icon name="shield" size={16} />}
       </span>
       <span className="job-buttons">
+        {(job.state === 'done' || job.state === 'skipped') && (
+          <button
+            className="round"
+            aria-label={`${t('showPlace')} ${job.name}`}
+            title={t('showPlace')}
+            onClick={() => void showJob(job)}
+          >
+            <Icon name="folder" size={16} />
+          </button>
+        )}
         {(job.state === 'running' || job.state === 'waiting') && button('pause', 'pause', 'pause')}
         {job.state === 'paused' && button('play', 'resume', 'resume')}
         {(job.state === 'failed' || job.state === 'cancelled') && button('refresh', 'retry', 'resume')}

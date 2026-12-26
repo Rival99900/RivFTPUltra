@@ -6,10 +6,22 @@ import { Palette } from './dialogs/Palette';
 import { Batch } from './dialogs/Batch';
 import { SettingsDialog, Shortcuts } from './dialogs/Settings';
 import { Ask, Confirm, Identity, Rights } from './dialogs/Simple';
+import { Info } from './dialogs/Info';
+import { Spots } from './dialogs/Spots';
 import { Compare, DeepLook, Search, ServerDialog, UsageDialog } from './dialogs/Tools';
 import { exactAnswer, useText } from './i18n';
 import type { Key } from './i18n/en';
-import { closeTab, dismiss, duplicateTab, label, load, stepTab, toggleLive, transfer } from './lib/actions';
+import {
+  closeTab,
+  dismiss,
+  duplicateTab,
+  isConsole,
+  label,
+  load,
+  stepTab,
+  toggleLive,
+  transfer,
+} from './lib/actions';
 import { bankOf, findTab, get, keyText, openDialog, set, useStore, type Dialog, type Tab } from './lib/store';
 import type { Side } from './lib/types';
 import { goBack, keepAwake } from './lib/phone';
@@ -112,7 +124,7 @@ function Workspace({ page }: { page: Tab }) {
   const t = useText();
   const mobile = useStore((state) => state.mobile);
   const side = useStore((state) => state.side);
-  const tool = (kind: 'search' | 'compare' | 'usage' | 'server', icon: IconName, text: Key) => (
+  const tool = (kind: 'search' | 'compare' | 'usage' | 'server' | 'spots', icon: IconName, text: Key) => (
     <button aria-label={t(text)} title={t(text)} onClick={() => openDialog({ kind, tab: page.id })}>
       <Icon name={icon} />
       {t(`tool_${kind}`)}
@@ -123,7 +135,17 @@ function Workspace({ page }: { page: Tab }) {
   return (
     <main className="workspace" data-shown={side}>
       <div className="toolbar">
+        {isConsole(page.id) && tool('spots', 'console', 'spots')}
         {tool('search', 'search', 'search')}
+        <button
+          className="amber"
+          aria-label={t('findHidden')}
+          title={t('findHidden')}
+          onClick={() => openDialog({ kind: 'search', tab: page.id, hidden: true })}
+        >
+          <Icon name="lantern" />
+          {t('tool_hidden')}
+        </button>
         {!left && tool('compare', 'tools', 'compare')}
         {tool('usage', 'nas', 'usage')}
         {!left && !mobile && (
@@ -196,7 +218,11 @@ function DialogView({ dialog }: { dialog: Dialog }) {
     case 'deepLook':
       return <DeepLook tab={tab} />;
     case 'search':
-      return <Search tab={tab} />;
+      return <Search tab={tab} hidden={dialog.hidden ?? false} />;
+    case 'spots':
+      return <Spots tab={tab} />;
+    case 'info':
+      return <Info targets={dialog.targets} />;
     case 'usage':
       return <UsageDialog tab={tab} />;
     case 'compare':
@@ -212,8 +238,8 @@ function Menu() {
   useEffect(() => {
     if (!menu || !box.current) return;
     const { width, height } = box.current.getBoundingClientRect();
-    box.current.style.left = `${Math.min(menu.x, window.innerWidth - width - 8)}px`;
-    box.current.style.top = `${Math.min(menu.y, window.innerHeight - height - 8)}px`;
+    box.current.style.left = `${Math.max(8, Math.min(menu.x, window.innerWidth - width - 8))}px`;
+    box.current.style.top = `${Math.max(8, Math.min(menu.y, window.innerHeight - height - 8))}px`;
     const before = document.activeElement as HTMLElement | null;
     box.current.querySelector('button')?.focus();
     const close = (event: Event) => {

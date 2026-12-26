@@ -10,7 +10,7 @@ import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { EditorView, keymap } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { basicSetup } from 'codemirror';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { exactAnswer, explain, useText } from '../i18n';
 import { complain, load, toast } from '../lib/actions';
 import { asEngineError, call } from '../lib/engine';
@@ -171,7 +171,18 @@ export default function Editor({ target }: { target: Target }) {
           </div>
         )}
         {file?.text !== undefined && <div className="code" ref={box} />}
+        {file?.fields && (
+          <dl className="facts fields-table">
+            {file.fields.map(([key, value]) => (
+              <Fragment key={key}>
+                <dt>{key}</dt>
+                <dd>{value}</dd>
+              </Fragment>
+            ))}
+          </dl>
+        )}
         {file?.base64 !== undefined &&
+          !file.fields &&
           (picture ? (
             <div className="picture">
               <img src={`data:${picture};base64,${file.base64}`} alt={name} />

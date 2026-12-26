@@ -1,9 +1,9 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type MouseEvent } from 'react';
 import { useText } from '../i18n';
 import type { Key } from '../i18n/en';
 import { complain, connect, importServers, label, removeProfile, runTask } from '../lib/actions';
 import { formatDate, parseAddress } from '../lib/format';
-import { useStore } from '../lib/store';
+import { set, useStore } from '../lib/store';
 import type { Device, Profile, Template } from '../lib/types';
 import { ConnectForm } from './ConnectForm';
 import { Icon } from './Icon';
@@ -30,6 +30,14 @@ const empty: Profile = {
   lastUsed: 0,
 };
 
+/** The same settings for another account or another folder. Its password is not copied. */
+const twinOf = (profile: Profile): Profile => ({
+  ...profile,
+  id: '',
+  name: `${label(profile)} (2)`,
+  lastUsed: 0,
+});
+
 /** Each choice fills in what beginners should not have to know. */
 const templates: { id: Template; start: Partial<Profile> }[] = [
   { id: 'website', start: { protocol: 'auto' } },
@@ -50,6 +58,7 @@ export function Home() {
   const [address, setAddress] = useState('');
   const [bad, setBad] = useState(false);
   const [busy, setBusy] = useState('');
+  const [wanted, setWanted] = useState('');
 
   const readAddress = () => {
     const found = parseAddress(address);
@@ -74,7 +83,19 @@ export function Home() {
       </main>
     );
 
-  const sorted = [...profiles].sort((a, b) => b.lastUsed - a.lastUsed || label(a).localeCompare(label(b)));
+  const sorted = profiles
+    .filter((item) => `${label(item)} ${item.user}@${item.host}`.toLowerCase().includes(wanted.toLowerCase()))
+    .sort((a, b) => b.lastUsed - a.lastUsed || label(a).localeCompare(label(b)));
+  const more = (event: MouseEvent, profile: Profile) => {
+    const { right, bottom } = event.currentTarget.getBoundingClientRect();
+    const items = [
+      { label: t('edit'), run: () => setForm({ profile }) },
+      { label: t('duplicateServer'), run: () => setForm({ profile: twinOf(profile) }) },
+      null,
+      { label: t('remove'), danger: true, run: () => removeProfile(profile) },
+    ];
+    set({ menu: { x: right - 220, y: bottom + 4, items } });
+  };
   return (
     <main className="home">
       <section className="home-saved">
@@ -103,11 +124,30 @@ export function Home() {
         </form>
         <p className={bad ? 'hint bad' : 'hint'}>{t(bad ? 'badAddress' : 'addressHint')}</p>
 
-        <h2>{t('savedServers')}</h2>
-        {sorted.length === 0 && <p className="hint">{t('noServers')}</p>}
+        <div className="home-title">
+          <h2>{t('savedServers')}</h2>
+          {profiles.length > 5 && (
+            <input
+              type="search"
+              aria-label={t('findServer')}
+              placeholder={t('findServer')}
+              value={wanted}
+              spellCheck={false}
+              onChange={(event) => setWanted(event.target.value)}
+            />
+          )}
+        </div>
+        {sorted.length === 0 && wanted && <p className="hint">{t('nothingMatches', { text: wanted })}</p>}
+        {profiles.length === 0 && <p className="hint">{t('noServers')}</p>}
         <ul className="servers">
           {sorted.map((profile) => (
-            <li key={profile.id}>
+            <li
+              key={profile.id}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                more(event, profile);
+              }}
+            >
               <button className="server" onClick={() => void open(profile)} disabled={busy !== ''}>
                 <span className="badge" style={{ '--mark': profile.color || undefined }}>
                   <Icon name={profile.template} size={20} />
@@ -126,8 +166,14 @@ export function Home() {
               <button className="quiet" onClick={() => setForm({ profile })}>
                 {t('edit')}
               </button>
-              <button className="quiet" onClick={() => removeProfile(profile)}>
-                {t('remove')}
+              <button
+                className="round"
+                aria-label={`${t('moreActions')}, ${label(profile)}`}
+                aria-haspopup="menu"
+                title={t('moreActions')}
+                onClick={(event) => more(event, profile)}
+              >
+                <Icon name="dots" />
               </button>
             </li>
           ))}

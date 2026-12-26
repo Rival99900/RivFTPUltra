@@ -6,7 +6,7 @@ declare module 'react' {
 }
 
 export type Kind = 'file' | 'dir' | 'link';
-export type Hidden = 'dot' | 'server' | 'system' | 'unlisted';
+export type Hidden = 'dot' | 'server' | 'system' | 'unlisted' | 'closed';
 export type Side = 'local' | 'remote';
 
 export interface Entry {
@@ -117,6 +117,21 @@ export interface Version {
   size: number;
 }
 
+/** A folder of a console worth knowing. */
+export interface Spot {
+  id: string;
+  path: string;
+  user: string | null;
+}
+
+export interface Weight {
+  size: number;
+  files: number;
+  folders: number;
+  hidden: number;
+  closed: number;
+}
+
 export interface Place {
   id: string;
   path: string;
@@ -137,6 +152,8 @@ export interface FileContent {
   encoding?: string;
   crlf?: boolean;
   base64?: string;
+  /** What a `param.sfo` holds. */
+  fields?: [string, string | number][];
 }
 
 export interface Difference {

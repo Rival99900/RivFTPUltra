@@ -1,5 +1,5 @@
 import { isTauri } from '@tauri-apps/api/core';
-import { getCurrentWindow, ProgressBarStatus } from '@tauri-apps/api/window';
+import { getCurrentWindow, ProgressBarStatus, UserAttentionType } from '@tauri-apps/api/window';
 import { useEffect } from 'react';
 import type { Job } from './types';
 
@@ -36,4 +36,12 @@ export function useTaskbar(jobs: Record<number, Job>): void {
       .setProgressBar({ status, progress: percent ?? 0 })
       .catch(() => {});
   }, [percent]);
+}
+
+/** The button of the window lights up when the work is over and the person is elsewhere. */
+export function callForAttention(): void {
+  if (!isTauri() || document.hasFocus()) return;
+  getCurrentWindow()
+    .requestUserAttention(UserAttentionType.Informational)
+    .catch(() => {});
 }

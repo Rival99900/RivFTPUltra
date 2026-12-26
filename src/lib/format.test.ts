@@ -6,11 +6,14 @@ import {
   formatMode,
   formatSize,
   freeName,
+  isVital,
   joinPath,
   parentPath,
   parseAddress,
   sortEntries,
+  titleId,
   webLink,
+  wholeNumber,
 } from './format';
 import type { Entry } from './types';
 
@@ -113,4 +116,30 @@ describe('names', () => {
     expect(webLink('http://example.org/', '/site', '/site/x.css')).toBe('http://example.org/x.css');
     expect(webLink('example.org', '/home/riv', '/home/riv/www')).toBe('https://example.org/');
   });
+});
+
+describe('consoles', () => {
+  it('knows the number of a game when it sees one', () => {
+    expect(titleId('CUSA90001')).toBe('CUSA90001');
+    expect(titleId('PPSA90001-app')).toBe('PPSA90001');
+    for (const name of ['CUSA9000', 'CUSA900012', 'cusa90001', 'holiday']) expect(titleId(name)).toBeNull();
+  });
+
+  it('knows what a console needs to start', () => {
+    for (const path of ['/system', '/system_data/priv/mms', '/data', '/user/app', '/user/home/10aa20bb'])
+      expect(isVital(path), path).toBe(true);
+    for (const path of [
+      '/data/homebrew',
+      '/user/app/CUSA90001',
+      '/user/home/10aa20bb/savedata',
+      '/mnt/usb0/a',
+    ])
+      expect(isVital(path), path).toBe(false);
+  });
+});
+
+it('keeps a number between its bounds', () => {
+  expect(['21', '', 'x', '-4', '3.9', '70000'].map((text) => wholeNumber(text, 65535))).toEqual([
+    21, 0, 0, 0, 3, 65535,
+  ]);
 });

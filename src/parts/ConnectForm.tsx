@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useText } from '../i18n';
 import type { Key } from '../i18n/en';
 import { complain, connect, saveProfile } from '../lib/actions';
+import { wholeNumber } from '../lib/format';
 import { useStore } from '../lib/store';
 import type { Profile, Protocol } from '../lib/types';
 import { Icon } from './Icon';
@@ -39,6 +40,8 @@ export function ConnectForm(props: { profile: Profile; password?: string; close:
     setBusy(true);
     try {
       const target = save ? await saveProfile(profile, password) : profile;
+      // A second try after a failure must not save a second server.
+      setProfile(target);
       // An empty field on a known server means "use the saved password".
       const secret = password || (known ? undefined : '');
       if (await connect(target, { password: secret })) props.close();
@@ -46,6 +49,16 @@ export function ConnectForm(props: { profile: Profile; password?: string; close:
       complain(error);
     }
     setBusy(false);
+  };
+
+  const keep = async () => {
+    if (!profile.host) return;
+    try {
+      await saveProfile(profile, password);
+      props.close();
+    } catch (error) {
+      complain(error);
+    }
   };
 
   return (
@@ -96,7 +109,7 @@ export function ConnectForm(props: { profile: Profile; password?: string; close:
             max={65535}
             value={profile.port || ''}
             placeholder={String(usualPort[profile.protocol])}
-            onChange={(event) => change({ port: Number(event.target.value) })}
+            onChange={(event) => change({ port: wholeNumber(event.target.value, 65535) })}
           />
         </label>
         <label>
@@ -185,7 +198,7 @@ export function ConnectForm(props: { profile: Profile; password?: string; close:
               min={1}
               max={10}
               value={profile.parallel}
-              onChange={(event) => change({ parallel: Number(event.target.value) || 1 })}
+              onChange={(event) => change({ parallel: wholeNumber(event.target.value, 10) || 1 })}
             />
           </label>
           {ssh && gates.length > 0 && (
@@ -249,6 +262,9 @@ export function ConnectForm(props: { profile: Profile; password?: string; close:
             {t('connectOnce')}
           </button>
         )}
+        <button type="button" className="soft" disabled={busy || !profile.host} onClick={() => void keep()}>
+          {t('save')}
+        </button>
         <button className="main" disabled={busy}>
           {t(busy ? 'connecting' : 'saveAndConnect')}
         </button>

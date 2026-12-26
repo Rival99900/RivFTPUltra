@@ -45,6 +45,9 @@ export interface PaneState {
   hidden: boolean;
   view: 'list' | 'gallery';
   space: Space | null;
+  /** The folders to go back to, and those to go forward to. */
+  past: string[];
+  future: string[];
 }
 
 /** A page: a server, with this computer or another server in front of it. */
@@ -112,7 +115,9 @@ export type Dialog =
   | { kind: 'rights'; tab: string; targets: Target[] }
   | { kind: 'editor'; target: Target }
   | { kind: 'deepLook'; tab: string }
-  | { kind: 'search'; tab: string }
+  | { kind: 'search'; tab: string; hidden?: boolean }
+  | { kind: 'spots'; tab: string }
+  | { kind: 'info'; tab: string; targets: Target[] }
   | { kind: 'usage'; tab: string }
   | { kind: 'compare'; tab: string }
   | { kind: 'server'; tab: string };
@@ -124,6 +129,8 @@ export interface State {
   profiles: Profile[];
   places: Place[];
   home: string;
+  /** The names of games by their number, and of the accounts of consoles. */
+  titles: Record<string, string>;
   filezilla: string | null;
   sshKeys: string[];
   sshConfig: string | null;
@@ -161,6 +168,8 @@ export const newPane = (path: string, hidden: boolean): PaneState => ({
   hidden,
   view: 'list',
   space: null,
+  past: [],
+  future: [],
 });
 
 export const useStore = create<State>(() => ({
@@ -182,6 +191,7 @@ export const useStore = create<State>(() => ({
   profiles: [],
   places: [],
   home: '/',
+  titles: {},
   filezilla: null,
   sshKeys: [],
   sshConfig: null,

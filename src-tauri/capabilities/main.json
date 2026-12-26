@@ -6,6 +6,7 @@
     "core:event:default",
     "core:webview:default",
     "core:window:default",
-    "core:window:allow-set-progress-bar"
+    "core:window:allow-set-progress-bar",
+    "core:window:allow-request-user-attention"
   ]
 }

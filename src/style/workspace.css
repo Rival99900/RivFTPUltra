@@ -28,6 +28,10 @@
       color: var(--deep-ink);
     }
 
+    &.amber .icon {
+      color: var(--flame);
+    }
+
     /* Something is being sent on its own: it shows, and it can be stopped. */
     &[aria-pressed='true'] {
       background: var(--stream);

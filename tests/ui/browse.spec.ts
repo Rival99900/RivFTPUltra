@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { expect, LAB, test, workFolder } from './person';
 
 test('hidden files are visible, and one click hides them', async ({ page, person }) => {
@@ -190,4 +190,68 @@ test('the thank you and the settings', async ({ page, person }) => {
   await card.getByRole('button', { name: 'Support me on Ko-fi' }).click();
   await card.getByRole('button', { name: 'See it on GitHub' }).click();
   await expect(page.locator('.toast.bad')).toHaveCount(0);
+});
+
+test('files are copied and created on this computer too', async ({ page, person }) => {
+  const { home } = person.computer;
+  await person.with({ port: 2101 });
+  await person.row('local', 'hello.txt').click();
+  await page.keyboard.press('Control+c');
+  await person.row('local', 'folder').dblclick();
+  await expect(page.locator('.bank-local .row')).toHaveCount(0);
+  await page.locator('.bank-local .list').click();
+  await page.keyboard.press('Control+v');
+  await expect(person.row('local', 'hello.txt')).toBeVisible();
+  expect(readFileSync(`${home}/folder/hello.txt`, 'utf8')).toBe('hello');
+  // The mouse knows the way back too.
+  await page.locator('.bank-local').getByRole('button', { name: 'Previous folder' }).click();
+  await expect(person.row('local', 'second.txt')).toBeVisible();
+
+  await page.locator('.bank-local').getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'New file' }).click();
+  await person.dialog().getByRole('textbox').fill('empty.txt');
+  await page.keyboard.press('Enter');
+  await expect(person.row('local', 'empty.txt')).toBeVisible();
+  expect(readFileSync(`${home}/empty.txt`, 'utf8')).toBe('');
+});
+
+test('the rights of a folder reach what it holds', async ({ page, person }) => {
+  const disk = workFolder('pureftpd', 'rights');
+  await person.with({ port: 2104, dir: '/work/rights' });
+  await person.engine('remote.mkdir', { session: 's2104', path: '/work/rights/site' });
+  await person.engine('remote.create', { session: 's2104', path: '/work/rights/site/page.html' });
+  await page.locator('.bank-remote .list').click();
+  await page.keyboard.press('F5');
+  await person.row('remote', 'site').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Change rights' }).click();
+  await person.dialog().getByLabel('Rights').fill('640');
+  await person.dialog().getByLabel('Apply to').selectOption('Only the files inside');
+  await person.dialog().getByRole('button', { name: 'Apply' }).click();
+  await expect.poll(() => statSync(`${disk}/site/page.html`).mode & 0o777).toBe(0o640);
+  expect(statSync(`${disk}/site`).mode & 0o777).not.toBe(0o640);
+});
+
+test('a saved server is duplicated, and found among many', async ({ page, person }) => {
+  for (const name of ['One', 'Two', 'Three', 'Four', 'Five', 'Raspberry'])
+    await person.engine('profile.save', { profile: { name, host: `${name}.example.org` } });
+  await page.reload();
+  await page.getByRole('searchbox', { name: 'Find a server' }).fill('rasp');
+  await expect(page.locator('.server')).toHaveCount(1);
+  await page.locator('.servers .round').click();
+  await page.getByRole('menuitem', { name: 'Duplicate' }).click();
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Raspberry (2)');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(async () => (await person.engine('app.start')).profiles.length).toBe(7);
+});
+
+test('a second try after a failure saves one server only', async ({ page, person }) => {
+  await page.getByRole('button', { name: 'Something else' }).click();
+  await page.getByRole('textbox', { name: 'Server', exact: true }).fill('127.0.0.1');
+  await page.getByLabel('Port').fill('9');
+  for (let tries = 0; tries < 2; tries += 1) {
+    await page.getByRole('button', { name: 'Save and connect' }).click();
+    await expect(page.locator('.toast.bad').first()).toBeVisible();
+    await page.locator('.toast.bad .round').first().click();
+  }
+  expect((await person.engine('app.start')).profiles).toHaveLength(1);
 });

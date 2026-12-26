@@ -274,3 +274,14 @@ summary {
   margin-top: auto;
   padding-top: 32px;
 }
+
+.home-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+
+  input {
+    width: min(220px, 50%);
+  }
+}

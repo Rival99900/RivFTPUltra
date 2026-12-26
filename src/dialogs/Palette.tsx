@@ -5,6 +5,7 @@ import {
   connect,
   create,
   duplicateTab,
+  isConsole,
   label,
   load,
   openTrash,
@@ -30,6 +31,11 @@ export function Palette() {
       const { id } = tab;
       list.push(
         { name: t('search'), run: () => openDialog({ kind: 'search', tab: id }) },
+        {
+          name: t('findHidden'),
+          run: () => openDialog({ kind: 'search', tab: id, hidden: true }),
+        },
+        ...(isConsole(id) ? [{ name: t('spots'), run: () => openDialog({ kind: 'spots', tab: id }) }] : []),
         { name: t('compare'), run: () => openDialog({ kind: 'compare', tab: id }) },
         { name: t('usage'), run: () => openDialog({ kind: 'usage', tab: id }) },
         { name: t('deepLook'), run: () => openDialog({ kind: 'deepLook', tab: id }) },
@@ -41,7 +47,13 @@ export function Palette() {
             create(bank.tab.id, bank.side, 'folder');
           },
         },
-        { name: t('newFile'), run: () => create(id, 'remote', 'file') },
+        {
+          name: t('newFile'),
+          run: () => {
+            const bank = bankOf(tab, side);
+            create(bank.tab.id, bank.side, 'file');
+          },
+        },
         { name: t('refresh'), run: () => refresh(id) },
         { name: t('openTrash'), run: () => void openTrash(id) },
         { name: t('duplicateThis'), run: () => void duplicateTab(id) },
@@ -93,7 +105,7 @@ export function Palette() {
       />
       <div className="palette">
         {shown.map((action, index) => (
-          <button type="button" key={action.name} aria-current={index === at} onClick={() => run(index)}>
+          <button type="button" key={index} aria-current={index === at} onClick={() => run(index)}>
             {action.name}
           </button>
         ))}

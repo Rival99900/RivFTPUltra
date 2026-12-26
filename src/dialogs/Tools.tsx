@@ -1,7 +1,17 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { exactAnswer, useText } from '../i18n';
 import type { Key } from '../i18n/en';
-import { complain, go, load, runTask, toast, transfer, type Item, type Progress } from '../lib/actions';
+import {
+  complain,
+  go,
+  isConsole,
+  load,
+  runTask,
+  toast,
+  transfer,
+  type Item,
+  type Progress,
+} from '../lib/actions';
 import { call } from '../lib/engine';
 import { baseName, formatSize, isFolder, joinPath, parentPath } from '../lib/format';
 import { closeDialog, findTab, patchPane, useStore, type Tab } from '../lib/store';
@@ -78,7 +88,7 @@ export function DeepLook({ tab }: { tab: Tab }) {
   };
   return (
     <Modal title={t('deepLook')} size="medium" onClose={close} onSubmit={() => void start()}>
-      <p>{t('deepLookHelp')}</p>
+      <p>{t(isConsole(tab.id) ? 'deepLookConsole' : 'deepLookHelp')}</p>
       <label>
         {t('deepLookNames')}
         <input
@@ -102,27 +112,46 @@ export function DeepLook({ tab }: { tab: Tab }) {
   );
 }
 
-export function Search({ tab }: { tab: Tab }) {
+/** Looks in a folder and everything under it. With `hidden`, it starts at once on what other programs miss. */
+export function Search({ tab, hidden }: { tab: Tab; hidden: boolean }) {
   const t = useText();
   const lang = useStore((state) => state.settings.lang);
   const { progress, busy, run, close, stop } = useTask();
   const [pattern, setPattern] = useState('');
+  const [inside, setInside] = useState('');
+  const [onlyHidden, setOnlyHidden] = useState(hidden);
   const [hits, setHits] = useState<{ dir: string; entry: Entry }[]>([]);
   const [end, setEnd] = useState<{ found: number; folders: number; closed: number } | null>(null);
-  const start = async () => {
+  const [root, setRoot] = useState(tab.remote.path);
+  const start = async (from = root) => {
     if (busy) return stop();
-    if (!pattern.trim()) return;
+    if (!pattern.trim() && !inside.trim() && !onlyHidden) return;
     setHits([]);
     setEnd(null);
-    const args = { session: tab.id, path: tab.remote.path, pattern: pattern.trim() };
+    const args = {
+      session: tab.id,
+      path: from,
+      pattern: pattern.trim(),
+      inside: inside.trim(),
+      hidden: onlyHidden,
+    };
     setEnd(
       await run('task.search', args, (next) => {
         if (next.hits?.length) setHits((before) => [...before, ...(next.hits ?? [])]);
       }),
     );
   };
+  const first = useRef(start);
+  useEffect(() => {
+    if (hidden) void first.current();
+  }, [hidden]);
   return (
-    <Modal title={t('search')} size="sheet" onClose={close} onSubmit={() => void start()}>
+    <Modal
+      title={t(hidden ? 'findHidden' : 'search')}
+      size="sheet"
+      onClose={close}
+      onSubmit={() => void start()}
+    >
       <div className="line">
         <input
           aria-label={t('search')}
@@ -133,13 +162,45 @@ export function Search({ tab }: { tab: Tab }) {
         />
         <button className="main">{t(busy ? 'stop' : 'searchRun')}</button>
       </div>
-      <p className="hint">
-        {busy
-          ? t('searching', { count: progress?.folders ?? 0 })
-          : end
-            ? t('searchDone', { found: end.found, count: end.folders })
-            : t('searchIn', { path: tab.remote.path })}
-      </p>
+      <div className="line options">
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={onlyHidden}
+            onChange={(event) => setOnlyHidden(event.target.checked)}
+          />
+          {t('onlyHiddenItems')}
+        </label>
+        <input
+          aria-label={t('inside')}
+          placeholder={t('insidePlaceholder')}
+          value={inside}
+          spellCheck={false}
+          onChange={(event) => setInside(event.target.value)}
+        />
+      </div>
+      <div className="line">
+        <p className="hint">
+          {busy
+            ? t('searching', { count: progress?.folders ?? 0 })
+            : end
+              ? t('searchDone', { found: end.found, count: end.folders })
+              : t('searchIn', { path: root })}
+        </p>
+        {!busy && root !== '/' && (
+          <button
+            type="button"
+            className="soft"
+            onClick={() => {
+              setRoot('/');
+              void start('/');
+            }}
+          >
+            {t('wholeServer')}
+          </button>
+        )}
+      </div>
+      {end?.found === 0 && onlyHidden && <p className="hint">{t('hiddenNone')}</p>}
       <div className="results">
         {hits.slice(0, 1000).map(({ dir, entry }) => (
           <button
@@ -149,9 +210,12 @@ export function Search({ tab }: { tab: Tab }) {
             onClick={() => void show(tab.id, dir, entry.name)}
           >
             <FileIcon entry={entry} />
-            <span className={entry.hidden ? 'cut lit' : 'cut'}>{entry.name}</span>
+            <span className={entry.hidden ? 'cut lit' : 'cut'}>
+              {entry.name}
+              {entry.hidden && <span className="tag">{t(`tag_${entry.hidden}` as Key)}</span>}
+            </span>
             <span className="cut where">{dir}</span>
-            <span>{isFolder(entry) ? '' : formatSize(entry.size, lang)}</span>
+            <span>{isFolder(entry) || entry.hidden === 'closed' ? '' : formatSize(entry.size, lang)}</span>
           </button>
         ))}
       </div>

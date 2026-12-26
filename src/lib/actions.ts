@@ -1,7 +1,19 @@
 import { explain, translate } from '../i18n';
 import type { Key } from '../i18n/en';
 import { asEngineError, call, listenToEngine } from './engine';
-import { baseName, isHome, formatSize, freeName, isFolder, joinPath, parentPath, webLink } from './format';
+import {
+  baseName,
+  isHome,
+  formatSize,
+  freeName,
+  isFolder,
+  isVital,
+  joinPath,
+  parentPath,
+  titleId,
+  webLink,
+} from './format';
+import { callForAttention } from './taskbar';
 import {
   bankOf,
   closeDialog,
@@ -72,6 +84,7 @@ interface Start {
   platform: string;
   transfers: Job[];
   sessions: Session[];
+  titles: Record<string, string>;
 }
 
 export async function start(): Promise<void> {
@@ -91,6 +104,7 @@ export async function start(): Promise<void> {
     profiles: info.profiles,
     places: info.places,
     home: info.home,
+    titles: info.titles,
     version: info.version,
     filezilla: info.filezilla,
     sshKeys: info.sshKeys,
@@ -224,7 +238,7 @@ export async function connect(profile: Profile, options: ConnectOptions = {}): P
     addTab(opened, options);
     set((state) => ({
       profiles: state.profiles.map((item) =>
-        item.id === profile.id ? { ...item, lastUsed: Date.now() / 1000 } : item,
+        item.id === profile.id ? { ...item, lastUsed: Math.floor(Date.now() / 1000) } : item,
       ),
     }));
     return true;
@@ -373,9 +387,53 @@ export async function load(tab: string, side: Side, path = findTab(tab)?.[side].
       selected: new Set([...before.selected].filter((name) => known.has(name))),
     });
     void measure(tab, side, path);
+    if (side === 'remote') void nameGames(tab, path, entries);
   } catch (problem) {
     if (findTab(tab)?.[side].path === path)
       patchPane(tab, side, { loading: false, error: asEngineError(problem), entries: [], extra: [] });
+  }
+}
+
+export const isConsole = (tab: string) => {
+  const profile = findTab(tab)?.session.profile;
+  if (!profile || profile.protocol === 'sftp') return false;
+  return (
+    profile.template === 'console' ||
+    (isHome(profile.host) && /ps[45]|playstation|console/i.test(profile.name))
+  );
+};
+
+const USERS = '/user/home';
+
+/** What a folder of a console stands for: the name of a game, or of an account. */
+export function titleOf(titles: Record<string, string>, path: string, name: string): string | undefined {
+  const game = titleId(name);
+  return game ? titles[game] : titles[`${path}/${name}`];
+}
+
+/** Numbers without a name, so that each one is only asked once for each page. */
+const nameless = new Set<string>();
+
+async function nameGames(tab: string, path: string, entries: Entry[]): Promise<void> {
+  if (!isConsole(tab)) return;
+  const { titles } = get();
+  const names = entries
+    .map((entry) => (path === USERS && isFolder(entry) ? entry.name : (titleId(entry.name) ?? '')))
+    .filter((name) => name && !titleOf(titles, path, name) && !nameless.has(tab + name));
+  const missing = [...new Set(names)];
+  // A few at a time: the first names show while the others are on their way.
+  for (let at = 0; at < missing.length; at += 8) {
+    if (findTab(tab)?.remote.path !== path) return;
+    const some = missing.slice(at, at + 8);
+    const found = await call<Record<string, string>>('console.labels', {
+      session: tab,
+      path,
+      names: some,
+    }).catch(() => null);
+    if (!found) return;
+    some.filter((name) => !found[name]).forEach((name) => nameless.add(tab + name));
+    const next = Object.entries(found).map(([name, text]) => [titleId(name) ?? `${path}/${name}`, text]);
+    set((state) => ({ titles: { ...state.titles, ...Object.fromEntries(next) } }));
   }
 }
 
@@ -390,12 +448,25 @@ async function measure(tab: string, side: Side, path: string): Promise<void> {
   if (findTab(tab)?.[side].path === path) patchPane(tab, side, { space });
 }
 
-export async function go(tab: string, side: Side, path: string): Promise<void> {
-  const from = findTab(tab)?.[side].path;
+/** Opens a folder. The one before stays within reach, like in a browser. */
+export async function go(
+  tab: string,
+  side: Side,
+  path: string,
+  history?: Pick<PaneState, 'past' | 'future'>,
+): Promise<void> {
+  const pane = findTab(tab)?.[side];
+  const from = pane?.path;
+  const steps =
+    history ??
+    (pane && from !== path
+      ? { past: [...pane.past, pane.path].slice(-50), future: [] }
+      : { past: pane?.past ?? [], future: pane?.future ?? [] });
   // Going up puts the keyboard on the folder we come from.
   const focus =
     from && parentPath(side, from) === path ? (from.split(/[\\/]/).filter(Boolean).pop() ?? null) : null;
   patchPane(tab, side, {
+    ...steps,
     path,
     filter: '',
     extra: [],
@@ -405,6 +476,23 @@ export async function go(tab: string, side: Side, path: string): Promise<void> {
     selected: focus ? new Set([focus]) : new Set(),
   });
   await load(tab, side, path);
+}
+
+export function travel(tab: string, side: Side, way: 'back' | 'forward'): void {
+  const pane = findTab(tab)?.[side];
+  if (!pane) return;
+  const { past, future, path } = pane;
+  const back = way === 'back';
+  const next = back ? past.at(-1) : future[0];
+  if (next === undefined) return;
+  void go(
+    tab,
+    side,
+    next,
+    back
+      ? { past: past.slice(0, -1), future: [path, ...future] }
+      : { past: [...past, path], future: future.slice(1) },
+  );
 }
 
 export function goUp(tab: string, side: Side): void {
@@ -436,8 +524,8 @@ export function targets(tab: string, side: Side): Target[] {
 export async function openEntry(target: Target): Promise<void> {
   const { entry, side, tab, path } = target;
   if (isFolder(entry)) return go(tab, side, path);
-  if (entry.kind === 'link') {
-    // A link may lead to a folder or to a file: the server knows.
+  if (entry.kind === 'link' || entry.hidden === 'closed') {
+    // It may lead to a folder or to a file: the server knows.
     await attempt(async () => {
       try {
         if (side === 'remote') await call('remote.list', { session: tab, path });
@@ -468,7 +556,7 @@ export function create(tab: string, side: Side, what: 'folder' | 'file'): void {
     done: (name) =>
       void attempt(async () => {
         const path = joinPath(side, pane.path, name);
-        if (side === 'local') await call('local.mkdir', { path });
+        if (side === 'local') await call(what === 'folder' ? 'local.mkdir' : 'local.create', { path });
         else await call(what === 'folder' ? 'remote.mkdir' : 'remote.create', { session: tab, path });
         await load(tab, side);
         patchPane(tab, side, { selected: new Set([name]), focus: name });
@@ -489,8 +577,22 @@ export function rename(target: Target): void {
     confirm: say('rename'),
     done: (name) => {
       if (name === entry.name) return;
-      void move([target], side, parentPath(side, path) ?? '/', name);
+      careful([target], () => void move([target], side, parentPath(side, path) ?? '/', name));
     },
+  });
+}
+
+/** Asks once more before touching what a console needs to start. */
+export function careful(items: Target[], run: () => void): void {
+  const vital = items.find((item) => item.side === 'remote' && isConsole(item.tab) && isVital(item.path));
+  if (!vital) return run();
+  openDialog({
+    kind: 'confirm',
+    title: say('vitalTitle', { name: vital.entry.name }),
+    help: say('vitalHelp'),
+    confirm: say('vitalContinue'),
+    danger: true,
+    done: run,
   });
 }
 
@@ -535,8 +637,10 @@ export function remove(items: Target[], forGood = false): void {
     });
     return;
   }
-  if (settings.trash && !forGood && !inTrash(items[0])) return void putInTrash(items);
-  confirmErase(items, say('deleteRemoteHelp'));
+  careful(items, () => {
+    if (settings.trash && !forGood && !inTrash(items[0])) void putInTrash(items);
+    else confirmErase(items, say('deleteRemoteHelp'));
+  });
 }
 
 const inTrash = (item: Target) => item.path.includes('/.rivftp-trash');
@@ -608,9 +712,29 @@ const erase = (items: Target[]) =>
     }
   });
 
+/** Gives new rights, to everything inside the folders too when it is asked. */
+export const changeRights = (items: Target[], mode: number, reach: string) =>
+  attempt(async () => {
+    const { tab, path } = items[0];
+    const list = items.map((item) => ({ path: item.path, kind: item.entry.kind }));
+    try {
+      const { done, failed } = await runTask<{ done: number; failed: { error: EngineError }[] }>(
+        'task.rights',
+        { session: tab, path, targets: list, mode, reach },
+      );
+      if (failed.length > 0) {
+        const { help } = explain(get().settings.lang, failed[0].error.code);
+        toast('bad', say('rightsPartly', { count: failed.length }), help, failed[0].error.message);
+      } else if (done > 1) toast('good', say('rightsDone', { count: done }));
+    } finally {
+      await load(tab, 'remote');
+    }
+  });
+
 export const openTrash = (tab: string) =>
   attempt(async () => {
-    const path = await call<string>('trash.folder', { session: tab });
+    const near = findTab(tab)?.remote.path;
+    const path = await call<string>('trash.folder', { session: tab, path: near });
     try {
       await call('remote.list', { session: tab, path });
     } catch (problem) {
@@ -621,12 +745,13 @@ export const openTrash = (tab: string) =>
     await go(tab, 'remote', path);
   });
 
-/** A second copy next to the first, made by the server itself. */
+/** A second copy next to the first. */
 export const duplicate = (items: Target[]) =>
   attempt(async () => {
     const { tab, side } = items[0];
     const pane = findTab(tab)?.[side];
     if (!pane) return;
+    if (side === 'local') return copyHere(items, tab, pane.path);
     const taken = new Set(allEntries(pane).map((entry) => entry.name));
     const made: string[] = [];
     try {
@@ -641,6 +766,14 @@ export const duplicate = (items: Target[]) =>
       if (made.length > 0) patchPane(tab, side, { selected: new Set(made), focus: made[0] });
     }
   });
+
+/** Copies inside this computer. */
+async function copyHere(items: Target[], tab: string, into: string): Promise<void> {
+  const paths = items.map((item) => item.path);
+  const made = await call<string[]>('local.copy', { paths, into }).finally(() => load(tab, 'local'));
+  if (findTab(tab)?.local.path === into) patchPane(tab, 'local', { selected: new Set(made), focus: made[0] });
+  toast('good', say('copiedHere', { count: made.length }));
+}
 
 /** Renames many items. Names that only change places go through a third one. */
 export const renameAll = (changes: { target: Target; name: string }[]) =>
@@ -697,6 +830,10 @@ export function toggleFavorite(tab: string, side: Side, path: string): void {
   if (saved) void attempt(async () => void (await saveProfile({ ...saved, bookmarks: next })));
 }
 
+/** Opens something with another program of this computer. */
+export const openOutside = (what: { url: string } | { path: string }) =>
+  attempt(async () => void (await call('url' in what ? 'link.open' : 'local.open', what)));
+
 /** The address of a file of a website, when the form gave the address of the site. */
 export function linkOf(target: Target): string | null {
   const tab = findTab(target.tab);
@@ -742,15 +879,19 @@ export function paste(tab: string, side: Side): void {
   const [first] = items;
   const inPlace = first.side === side && (side === 'local' || first.tab === tab);
   if (inPlace && parentPath(side, first.path) === pane.path) {
-    if (!cut && side === 'remote') void duplicate(items);
+    if (!cut) void duplicate(items);
     return;
   }
   if (inPlace && cut) {
     set({ clipboard: null });
-    void move(items, side, pane.path).then(() => refreshSoon(tab, side));
+    careful(items, () => void move(items, side, pane.path).then(() => refreshSoon(tab, side)));
   } else if (first.side === 'local' && side === 'local') {
-    toast('bad', say('err_unsupported'), say('noLocalCopy'));
-  } else flow(items, { tab, side }, pane.path);
+    void attempt(() => copyHere(items, tab, pane.path));
+  } else {
+    flow(items, { tab, side }, pane.path);
+    // Nothing is erased on the other side: a file is worth more than a quick move.
+    if (cut) toast('good', say('cutKept'), say('cutKeptHelp'));
+  }
 }
 
 /** Starts the transfers that bring these items into a folder of either side. */
@@ -768,10 +909,11 @@ export function flow(items: Target[], to: { tab: string; side: Side }, into: str
   else void transfer(to.tab, 'relay', list, into, 'ask', first.tab);
 }
 
-export async function copyPath(path: string): Promise<void> {
-  await navigator.clipboard.writeText(path);
-  toast('good', say('copied'), undefined, path);
-}
+export const copyPath = (path: string) =>
+  attempt(async () => {
+    await navigator.clipboard.writeText(path);
+    toast('good', say('copied'), undefined, path);
+  });
 
 // ------------------------------------------------------------------ long jobs
 
@@ -856,6 +998,22 @@ export function transferSelection(id: string, from: Side, into?: string): void {
 export const answerConflicts = (ids: number[], choice: string) =>
   attempt(async () => void (await call('transfer.answer', { ids, choice })));
 
+/** Opens the folder where a file arrived, and puts the light on it. */
+export async function showJob(job: Job): Promise<void> {
+  const side: Side = job.way === 'download' ? 'local' : 'remote';
+  const { active, tabs } = get();
+  const page = findTab(job.session) ?? (side === 'local' ? (findTab(active) ?? tabs[0]) : undefined);
+  if (!page) return toast('bad', say('err_no_session'), say('err_no_session_help'));
+  const path = side === 'local' ? job.local : job.remote;
+  const folder = parentPath(side, path) ?? '/';
+  set({ active: page.id, side });
+  if (side === 'local' && page.across) patchTab(page.id, { across: null });
+  if (page[side].path === folder) await load(page.id, side);
+  else await go(page.id, side, folder);
+  const name = baseName(path);
+  patchPane(page.id, side, { selected: new Set([name]), focus: name, filter: '' });
+}
+
 export const controlJobs = (action: 'pause' | 'resume' | 'cancel', ids: number[]) =>
   attempt(async () => void (await call(`transfer.${action}`, { ids })));
 
@@ -887,6 +1045,7 @@ function receiveJobs(changed: Job[]): void {
   if ((wasBusy || touched.size > 0) && list.every(over)) {
     const done = changed.filter((job) => job.state === 'done');
     if (done.length > 0) {
+      callForAttention();
       const count = list.filter((job) => job.state === 'done').length;
       toast(
         'good',

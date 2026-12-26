@@ -219,7 +219,8 @@
       padding: 18px 16px;
     }
 
-    form > footer {
+    form > footer,
+    .line:has(.octal) {
       flex-wrap: wrap;
     }
   }
@@ -234,10 +235,19 @@
   }
 
   .result {
-    grid-template-columns: 20px minmax(0, 1fr) auto;
+    grid-template: auto auto / 20px minmax(0, 1fr) auto;
+    row-gap: 0;
+    height: auto;
+    min-height: 34px;
+    padding: 6px;
 
     .where {
-      display: none;
+      grid-area: 2 / 2 / auto / -1;
+      font-size: 13px;
+    }
+
+    > :last-child {
+      grid-area: 1 / 3;
     }
   }
 

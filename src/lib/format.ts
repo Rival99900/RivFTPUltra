@@ -186,3 +186,15 @@ export function badNames(names: string[], others: Iterable<string>): Set<string>
 
 /** A device of the home network, by its address. */
 export const isHome = (host: string) => /^(10|127|192\.168|172\.(1[6-9]|2\d|3[01]))\.[\d.]+$/.test(host);
+
+/** The number of a game at the start of a name: `CUSA01234_01.09.json`. */
+export const titleId = (name: string) => /^[A-Z]{4}\d{5}(?![A-Za-z0-9])/.exec(name)?.[0] ?? null;
+
+/** Folders that a console needs to start: one mistake there can be expensive. */
+export const isVital = (path: string) =>
+  /^\/(system|system_ex|system_data|preinst2?|update|dev|hostapp|eap_\w+)(\/|$)/.test(path) ||
+  /^\/([^/]+|user\/[^/]+|user\/home\/[^/]+)\/?$/.test(path);
+
+/** What is typed in the field of a port or of a count, kept between two bounds. */
+export const wholeNumber = (text: string, most: number) =>
+  Math.min(most, Math.max(0, Math.trunc(Number(text) || 0)));

@@ -60,6 +60,14 @@ export class Person {
     if (choice === 'Something else') await page.getByLabel('Connection type').selectOption(protocol);
     await page.getByRole('button', { name: 'Connect without saving' }).click();
   }
+
+  /** Opens a folder by its path, like Ctrl L does. */
+  async goTo(path: string, bank = 'remote'): Promise<void> {
+    await this.page.locator(`.bank-${bank} .list`).click({ position: { x: 40, y: 60 } });
+    await this.page.keyboard.press('Control+l');
+    await this.dialog().getByRole('textbox').fill(path);
+    await this.page.keyboard.press('Enter');
+  }
 }
 
 /** A folder that only one test uses, on one of the servers. Returns its place on the disk. */
@@ -70,6 +78,20 @@ export function workFolder(server: string, name: string): string {
   chmodSync(disk, 0o777);
   return disk;
 }
+
+/** The parts whose content is wider than the room they have, with no way to scroll to it. */
+export const tooWide = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('body *')]
+      .filter((box) => {
+        const { overflowX, textOverflow, display } = getComputedStyle(box);
+        if (display === 'none' || display === 'inline' || box.closest('svg, input, .cm-editor, .stream'))
+          return false;
+        if (['auto', 'scroll'].includes(overflowX) || textOverflow === 'ellipsis') return false;
+        return box.clientWidth > 0 && box.scrollWidth > box.clientWidth + 1;
+      })
+      .map((box) => `${box.tagName}.${box.className} ${box.scrollWidth} > ${box.clientWidth}`),
+  );
 
 export const test = base.extend<{ person: Person }, { computer: Computer }>({
   computer: [
