@@ -129,7 +129,9 @@ export interface State {
   sshConfig: string | null;
   /** Phones have no recycle bin, no keychain and no other program to open files. */
   mobile: boolean;
-  update: { version: string; notes: string; install: boolean } | null;
+  platform: string;
+  /** `page` is where to get it, when this copy cannot replace itself. */
+  update: { version: string; notes: string; page: string | null; percent: number | null } | null;
   tabs: Tab[];
   active: string;
   /** What Ctrl C or Ctrl X took. */
@@ -184,6 +186,7 @@ export const useStore = create<State>(() => ({
   sshKeys: [],
   sshConfig: null,
   mobile: false,
+  platform: '',
   update: null,
   clipboard: null,
   tabs: [],

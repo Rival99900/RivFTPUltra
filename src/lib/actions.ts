@@ -69,6 +69,7 @@ interface Start {
   sshKeys: string[];
   sshConfig: string | null;
   mobile: boolean;
+  platform: string;
   transfers: Job[];
   sessions: Session[];
 }
@@ -77,6 +78,8 @@ export async function start(): Promise<void> {
   await listenToEngine((name, data) => {
     if (name === 'log') remember(data as LogLine);
     if (name === 'transfers') receiveJobs(data as Job[]);
+    if (name === 'update')
+      set((state) => ({ update: state.update && { ...state.update, percent: data as number } }));
     if (name === 'trouble') complain(data);
     if (name === 'sentBack') sentBack(data as SentBack);
     if (name === 'task') taskListeners.get((data as { task: string }).task)?.(data as Progress);
@@ -93,6 +96,7 @@ export async function start(): Promise<void> {
     sshKeys: info.sshKeys,
     sshConfig: info.sshConfig,
     mobile: info.mobile,
+    platform: info.platform,
     jobs: Object.fromEntries(info.transfers.map((job) => [job.id, job])),
   }));
   // The window was reloaded while servers were connected.

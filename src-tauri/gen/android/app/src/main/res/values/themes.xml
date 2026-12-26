@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.rivftpultra" parent="Theme.Material3.DayNight.NoActionBar">
+        <!-- The deep water of the app, from the first moment. -->
+        <item name="android:windowBackground">@color/deep</item>
+        <item name="android:colorBackground">@color/deep</item>
+    </style>
+</resources>

@@ -9,10 +9,12 @@ import { Ask, Confirm, Identity, Rights } from './dialogs/Simple';
 import { Compare, DeepLook, Search, ServerDialog, UsageDialog } from './dialogs/Tools';
 import { useText } from './i18n';
 import type { Key } from './i18n/en';
-import { closeTab, dismiss, duplicateTab, label, stepTab, toggleLive, transfer } from './lib/actions';
+import { closeTab, dismiss, duplicateTab, label, load, stepTab, toggleLive, transfer } from './lib/actions';
 import { bankOf, findTab, get, openDialog, set, useStore, type Dialog, type Tab } from './lib/store';
 import type { Side } from './lib/types';
+import { goBack, keepAwake } from './lib/phone';
 import { useTaskbar } from './lib/taskbar';
+import { checkUpdate } from './lib/update';
 import { Dock } from './parts/Dock';
 import { Home } from './parts/Home';
 import { Icon, type IconName } from './parts/Icon';
@@ -81,6 +83,16 @@ export function App() {
   }, []);
 
   useTaskbar(jobs);
+
+  const busy = Object.values(jobs).some((job) => job.state === 'running');
+  useEffect(() => void keepAwake(busy), [busy]);
+
+  const ready = useStore((state) => state.ready);
+  useEffect(() => {
+    if (ready && get().settings.updates) void checkUpdate();
+    window.rivBack = goBack;
+    window.rivResume = () => get().tabs.forEach((page) => void load(page.id, 'local'));
+  }, [ready]);
 
   return (
     <>

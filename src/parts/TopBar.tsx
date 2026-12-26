@@ -114,7 +114,9 @@ export function TopBar() {
       {update && (
         <button className="update-button" title={update.notes} onClick={() => void installUpdate()}>
           <Icon name="update" size={16} />
-          <span>{t('updateTo', { version: update.version })}</span>
+          <span>
+            {update.percent === null ? t('updateTo', { version: update.version }) : `${update.percent} %`}
+          </span>
         </button>
       )}
       <button

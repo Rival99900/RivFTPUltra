@@ -1,66 +1,158 @@
-# Runs when a tag such as v0.1.0 is pushed. The release stays a draft until it is published by hand.
+# Runs when a tag such as v0.1.0 is pushed. The first platform that is ready creates the release,
+# and the others add their files as they come. A manual run without a tag builds everything and
+# publishes nothing.
 name: Release
 
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Build again the files of this existing tag (empty: a trial, nothing is published)'
+        default: ''
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref }}
+
+env:
+  TAG: ${{ github.event_name == 'push' && github.ref_name || github.event.inputs.tag }}
+  GH_TOKEN: ${{ github.token }}
+
 jobs:
   check:
     runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v5
-      - name: The tag, the versions and the changelog agree
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          test "$(jq -r .version package.json)" = "$version"
-          grep -q "^version = \"$version\"" Cargo.toml
-          grep -q "^## $version$" CHANGELOG.md
-      - name: Create the draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          awk -v title="## $version" '$0 == title { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
-          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 ||
-            gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" --notes-file notes.md
-
-  build:
-    needs: check
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: windows-latest, bundles: nsis }
-          - { os: ubuntu-22.04, bundles: 'deb,appimage' }
-          - { os: macos-latest, bundles: dmg, target: universal-apple-darwin }
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
-      - uses: Swatinem/rust-cache@v2
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev patchelf
-      - if: runner.os == 'macOS'
-        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
-      - run: npm ci
-      - run: npx tauri build --bundles ${{ matrix.bundles }} ${{ matrix.target && format('--target {0}', matrix.target) }}
-      - name: Add the files to the release
-        shell: bash
+      - name: The versions, the changelog and the secrets are ready
         env:
-          GH_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: node .github/scripts/release.mjs check
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npx vitest run
+
+  windows:
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+      - run: npx tauri build --no-bundle
+      # Before the installer is made: it marks the program as installed, and able to update itself.
+      - name: Keep the portable copy
+        shell: bash
+        run: node .github/scripts/release.mjs collect win-x64-portable.exe target/release/rivftpultra.exe
+      - run: npx tauri bundle --bundles nsis --config src-tauri/release.conf.json
+      - shell: bash
+        run: node .github/scripts/release.mjs collect win-x64-setup.exe target/release/bundle/nsis
+      - uses: ./.github/actions/publish
+
+  linux:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-22.04, bundles: 'deb,appimage', deb: linux-amd64.deb }
+          # The Linux of many Chromebooks, and the Raspberry Pi.
+          - { runner: ubuntu-22.04-arm, bundles: deb, deb: linux-arm64.deb }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+      - run: npx tauri build --bundles ${{ matrix.bundles }} --config src-tauri/release.conf.json
+      - run: node .github/scripts/release.mjs collect ${{ matrix.deb }} target/release/bundle/deb
+      - if: contains(matrix.bundles, 'appimage')
+        run: node .github/scripts/release.mjs collect linux-x86_64.AppImage target/release/bundle/appimage
+      - uses: ./.github/actions/publish
+
+  macos:
+    needs: check
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    env:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+        with:
+          targets: x86_64-apple-darwin aarch64-apple-darwin
+      # One app for the Macs with an Intel processor and the ones with an Apple processor.
+      - run: npx tauri build --target universal-apple-darwin --bundles app,dmg --config src-tauri/release.conf.json
+      - run: node .github/scripts/release.mjs collect mac-universal.dmg target/universal-apple-darwin/release/bundle/dmg
+      - run: node .github/scripts/release.mjs collect mac-universal.app.tar.gz target/universal-apple-darwin/release/bundle/macos
+      - uses: ./.github/actions/publish
+
+  android:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+        with:
+          targets: aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Build the APK
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          mkdir out
-          find target -path '*/release/bundle/*' -type f \
-            \( -name '*-setup.exe' -o -name '*.deb' -o -name '*.AppImage' -o -name '*.dmg' \) -exec cp {} out/ \;
-          if [ "$RUNNER_OS" = Windows ]; then
-            cp target/release/rivftpultra.exe "out/RivFTPUltra_${version}_x64-portable.exe"
+          if [ -n "$KEYSTORE" ]; then
+            export ANDROID_KEYSTORE="$RUNNER_TEMP/release.jks"
+            base64 -d <<< "$KEYSTORE" > "$ANDROID_KEYSTORE"
           fi
-          gh release upload "$GITHUB_REF_NAME" out/* --clobber
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          build() { npx tauri android build --ci --apk --target aarch64 armv7 x86_64 2>&1 | tee build.log; }
+          set -o pipefail
+          # Maven sometimes refuses the runners of GitHub for a moment.
+          for wait in 60 180 300 0; do
+            build && break
+            grep -qE '429|Could not (GET|resolve)|timed out' build.log && [ "$wait" -gt 0 ] || exit 1
+            sleep "$wait"
+          done
+          rm -f "$RUNNER_TEMP/release.jks"
+      - run: node .github/scripts/release.mjs collect android.apk src-tauri/gen/android/app/build/outputs/apk/universal/release
+      - uses: ./.github/actions/publish
+
+  ios:
+    needs: check
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - name: Use the most recent Xcode 26
+        run: |
+          xcode="$(find /Applications -maxdepth 1 -name 'Xcode_26*.app' | sort -V | tail -n 1)"
+          if [ -n "$xcode" ]; then sudo xcode-select -s "$xcode/Contents/Developer"; fi
+          xcodebuild -version
+      - uses: ./.github/actions/setup
+        with:
+          targets: aarch64-apple-ios
+      - run: bash .github/scripts/ios.sh
+      - uses: ./.github/actions/publish

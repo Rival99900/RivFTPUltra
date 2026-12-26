@@ -118,6 +118,7 @@ export const en = {
   places_desktop: 'Desktop',
   places_documents: 'Documents',
   places_downloads: 'Downloads',
+  places_pictures: 'Pictures',
   places_drive: 'Drive',
   tryAgain: 'Try again',
 
@@ -402,6 +403,10 @@ export const en = {
     'Each file saved in {local} goes at once to {remote} and replaces the one there. Nothing is ever deleted on the server.',
   liveStart: 'Start',
 
+  // Phones
+  allowFiles: 'Allow access to the files',
+  allowFilesHelp: 'Android asks for your agreement before an app can show and save your files.',
+
   // Transfers
   identical: 'Checked, identical',
   overall: '1 file left | {count} files left',
@@ -426,6 +431,9 @@ export const en = {
   updateTo: 'Update to {version}',
   updateFailed: 'The latest version is unknown',
   updateFailedHelp: 'Check your internet connection, then try again.',
+  updateBusy: 'Update now?',
+  updateBusyHelp:
+    'Files are still being transferred. They stop now, and you can resume them after the update.',
   updating: 'Getting version {version}',
   updatingHelp: 'The app restarts by itself when it is ready.',
   shortcuts: 'Keyboard shortcuts',
@@ -515,6 +523,8 @@ export const en = {
   err_no_network_help: 'Connect this device to your Wi-Fi or to your box.',
   err_no_trash: 'This server does not accept a bin',
   err_no_trash_help: 'Its account cannot create a hidden folder.',
+  err_update: 'The update did not work',
+  err_update_help: 'Nothing changed. Try again later, or get it from the page of the project.',
   err_watch: 'This folder cannot be followed',
   err_watch_help: 'Choose a folder of this computer with fewer files.',
   err_server: 'The server refused',

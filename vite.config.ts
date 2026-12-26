@@ -9,5 +9,5 @@ export default defineConfig({
   clearScreen: false,
   server: { port: 1420, strictPort: true, proxy: { '/call': bridge, '/events': bridge } },
   build: { target: 'es2022', chunkSizeWarningLimit: 900 },
-  test: { include: ['src/**/*.test.ts'] },
+  test: { include: ['src/**/*.test.ts', 'tests/release/*.test.ts'] },
 });

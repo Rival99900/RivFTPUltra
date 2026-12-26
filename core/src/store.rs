@@ -13,6 +13,45 @@ use serde_json::{Value, json};
 use crate::error::{Error, Result};
 use crate::model::Profile;
 
+/// Phones keep the folder of each app closed to all the others, so a file there is enough.
+/// Android and iOS encrypt it with the code of the phone.
+#[cfg(any(target_os = "android", target_os = "ios"))]
+mod vault {
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+    use std::sync::{Mutex, OnceLock};
+
+    pub static PLACE: OnceLock<PathBuf> = OnceLock::new();
+    static TURN: Mutex<()> = Mutex::new(());
+
+    fn all() -> Option<HashMap<String, String>> {
+        serde_json::from_slice(&std::fs::read(PLACE.get()?).ok()?).ok()
+    }
+
+    fn change(edit: impl FnOnce(&mut HashMap<String, String>)) -> Result<(), String> {
+        let _turn = TURN.lock().map_err(|error| error.to_string())?;
+        let mut passwords = all().unwrap_or_default();
+        edit(&mut passwords);
+        let place = PLACE.get().ok_or("no place")?;
+        let next = place.with_extension("new");
+        std::fs::write(&next, serde_json::to_vec(&passwords).map_err(|error| error.to_string())?)
+            .and_then(|()| std::fs::rename(&next, place))
+            .map_err(|error| error.to_string())
+    }
+
+    pub fn read(id: &str) -> Option<String> {
+        all()?.remove(id)
+    }
+
+    pub fn write(id: &str, password: &str) -> Result<(), String> {
+        change(|passwords| drop(passwords.insert(id.to_owned(), password.to_owned())))
+    }
+
+    pub fn erase(id: &str) {
+        change(|passwords| drop(passwords.remove(id))).ok();
+    }
+}
+
 /// The keychain of the system.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod vault {
@@ -43,6 +82,8 @@ pub struct Store {
 impl Store {
     pub fn open(dir: PathBuf) -> Self {
         fs::create_dir_all(&dir).ok();
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        vault::PLACE.set(dir.join("passwords")).ok();
         let profiles = load(&dir.join("servers.json")).unwrap_or_default();
         Self { dir, profiles: Mutex::new(profiles) }
     }

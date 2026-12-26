@@ -9,8 +9,13 @@ use serde_json::{Value, json};
 use crate::error::{Error, Result};
 use crate::model::{Entry, Hidden, Kind};
 
+/// The first folder shown on this device. On phones, it is the one that other apps see too.
 pub fn home() -> PathBuf {
-    dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"))
+    if cfg!(target_os = "android") {
+        return PathBuf::from("/storage/emulated/0");
+    }
+    let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+    if cfg!(target_os = "ios") { home.join("Documents") } else { home }
 }
 
 /// The starting points shown at the top of the local side.
@@ -21,6 +26,19 @@ pub fn places() -> Value {
             out.push(json!({ "id": id, "path": path }));
         }
     };
+    if cfg!(any(target_os = "android", target_os = "ios")) {
+        add("home", Some(home()));
+        add("downloads", Some(home().join("Download")));
+        add("pictures", Some(home().join("DCIM")));
+        add("documents", Some(home().join("Documents")));
+        // Memory cards and USB keys.
+        for item in fs::read_dir("/storage").into_iter().flatten().flatten() {
+            if !["emulated", "self"].contains(&item.file_name().to_string_lossy().as_ref()) {
+                add("drive", Some(item.path()));
+            }
+        }
+        return json!(out);
+    }
     add("home", dirs::home_dir());
     add("desktop", dirs::desktop_dir());
     add("documents", dirs::document_dir());

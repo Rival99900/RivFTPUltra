@@ -1,0 +1,28 @@
+name: Set up
+description: Node, Rust and their caches, the same way for each platform
+inputs:
+  targets:
+    description: Extra Rust targets, separated by spaces
+    default: ''
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v5
+      with:
+        node-version: 24
+        cache: npm
+    - if: inputs.targets != ''
+      shell: bash
+      run: rustup target add ${{ inputs.targets }}
+    - uses: Swatinem/rust-cache@v2
+      with:
+        # Only main fills the cache: the runs of a tag can read it, not share theirs.
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+        cache-on-failure: true
+    - shell: bash
+      run: npm ci --no-audit --no-fund
+    - if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq libwebkit2gtk-4.1-dev librsvg2-dev patchelf

@@ -1,0 +1,15 @@
+name: Publish
+description: Adds the files of this platform to the release, or keeps them for a trial
+runs:
+  using: composite
+  steps:
+    - uses: actions/upload-artifact@v6
+      with:
+        name: ${{ github.job }}-${{ runner.arch }}
+        path: out
+        if-no-files-found: error
+        retention-days: 7
+        overwrite: true
+    - if: env.TAG != ''
+      shell: bash
+      run: node .github/scripts/release.mjs publish

@@ -116,6 +116,7 @@ export const fr: Texts = {
   places_desktop: 'Bureau',
   places_documents: 'Documents',
   places_downloads: 'Téléchargements',
+  places_pictures: 'Images',
   places_drive: 'Disque',
   tryAgain: 'Réessayer',
 
@@ -382,6 +383,9 @@ export const fr: Texts = {
   liveHelp:
     'Chaque fichier enregistré dans {local} part aussitôt vers {remote} et y remplace l’ancien. Rien n’est jamais supprimé sur le serveur.',
   liveStart: 'Démarrer',
+  allowFiles: 'Autoriser l’accès aux fichiers',
+  allowFilesHelp:
+    'Android demande votre accord avant qu’une application puisse montrer et enregistrer vos fichiers.',
   identical: 'Vérifié, identique',
   overall: '1 fichier restant | {count} fichiers restants',
   files: 'Fichiers',
@@ -403,6 +407,9 @@ export const fr: Texts = {
   updateTo: 'Passer à la {version}',
   updateFailed: 'La dernière version est inconnue',
   updateFailedHelp: 'Vérifiez votre connexion internet, puis réessayez.',
+  updateBusy: 'Mettre à jour maintenant ?',
+  updateBusyHelp:
+    'Des fichiers sont encore en cours de transfert. Ils s’arrêtent maintenant, et vous pourrez les reprendre après la mise à jour.',
   updating: 'Téléchargement de la version {version}',
   updatingHelp: 'L’application redémarre toute seule quand c’est prêt.',
   shortcuts: 'Raccourcis clavier',
@@ -493,6 +500,8 @@ export const fr: Texts = {
   err_no_network_help: 'Connectez cet appareil à votre Wi-Fi ou à votre box.',
   err_no_trash: 'Ce serveur n’accepte pas de corbeille',
   err_no_trash_help: 'Son compte ne peut pas créer de dossier caché.',
+  err_update: 'La mise à jour n’a pas marché',
+  err_update_help: 'Rien n’a changé. Réessayez plus tard, ou prenez-la sur la page du projet.',
   err_watch: 'Ce dossier ne peut pas être suivi',
   err_watch_help: 'Choisissez un dossier de cet ordinateur avec moins de fichiers.',
   err_server: 'Le serveur a refusé',

@@ -58,6 +58,7 @@ import {
   useBank,
 } from '../lib/store';
 import type { Entry, Side } from '../lib/types';
+import { allowFiles, mustAllowFiles } from '../lib/phone';
 import { FileIcon, Icon } from './Icon';
 import { Thumb } from './Thumb';
 
@@ -538,7 +539,15 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
           if (!(event.target as Element).closest('.row')) patch({ selected: new Set() });
         }}
       >
-        {problem ? (
+        {!remote && mustAllowFiles() ? (
+          <div className="empty">
+            <strong>{t('allowFiles')}</strong>
+            <p>{t('allowFilesHelp')}</p>
+            <button className="main" onClick={allowFiles}>
+              {t('allowFiles')}
+            </button>
+          </div>
+        ) : problem ? (
           <div className="empty">
             <strong>{problem.title}</strong>
             <p>{problem.help}</p>

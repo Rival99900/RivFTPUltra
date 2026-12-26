@@ -1,0 +1,39 @@
+name: Ask for a machine again
+
+# GitHub sometimes finds no Mac for a long time and gives the job up ("The job was not acquired by
+# Runner"). Nothing is wrong then: only the jobs that did not pass start again, up to the 50
+# attempts that GitHub allows. A job that really failed is left alone.
+on:
+  workflow_run:
+    workflows: [Release, Tests]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 50
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Start again the jobs that had no machine
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}
+          CHECKS: repos/${{ github.repository }}/check-runs
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          lost=0
+          for job in $(gh api "$RUN/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .id'); do
+            why="$(gh api "$CHECKS/$job/annotations" --jq '.[].message')"
+            case "$why" in
+              *'was not acquired by Runner'* | *'lost communication with the server'*) lost=$((lost + 1)) ;;
+              *) echo "Job $job really failed: nothing starts again."; exit 0 ;;
+            esac
+          done
+          if [ "$lost" -eq 0 ]; then echo 'No job was waiting for a machine.'; exit 0; fi
+          gh api -X POST "$RUN/rerun-failed-jobs"
+          echo "$lost job(s) without a machine, asked again (attempt $((ATTEMPT + 1)) of 50)."
