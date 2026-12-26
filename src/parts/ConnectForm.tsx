@@ -1,0 +1,202 @@
+import { useState } from 'react';
+import { useText } from '../i18n';
+import type { Key } from '../i18n/en';
+import { complain, connect, saveProfile } from '../lib/actions';
+import { useStore } from '../lib/store';
+import type { Profile, Protocol } from '../lib/types';
+import { Icon } from './Icon';
+
+const usualPort: Record<Protocol, number> = { auto: 21, ftp: 21, ftps: 21, 'ftps-implicit': 990, sftp: 22 };
+
+export function ConnectForm(props: { profile: Profile; password?: string; close: () => void }) {
+  const t = useText();
+  const sshKeys = useStore((state) => state.sshKeys);
+  const [profile, setProfile] = useState(props.profile);
+  const [password, setPassword] = useState(props.password ?? '');
+  const [busy, setBusy] = useState(false);
+  const change = (patch: Partial<Profile>) => setProfile((before) => ({ ...before, ...patch }));
+  const { template } = props.profile;
+  const known = props.profile.id !== '';
+  const ssh = profile.protocol === 'sftp';
+  const keys = [...new Set([...sshKeys, props.profile.keyFile].filter(Boolean))];
+
+  const submit = async (save: boolean) => {
+    setBusy(true);
+    try {
+      const target = save ? await saveProfile(profile, password) : profile;
+      // An empty field on a known server means "use the saved password".
+      const secret = password || (known ? undefined : '');
+      if (await connect(target, secret)) props.close();
+    } catch (error) {
+      complain(error);
+    }
+    setBusy(false);
+  };
+
+  return (
+    <form
+      className="connect"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void submit(true);
+      }}
+    >
+      <header>
+        <button
+          type="button"
+          className="round"
+          aria-label={t('back')}
+          title={t('back')}
+          onClick={props.close}
+        >
+          <Icon name="left" />
+        </button>
+        <h1>{t(template as Key)}</h1>
+      </header>
+      <div className="fields">
+        <label className="wide">
+          {t('name')}
+          <input
+            value={profile.name}
+            placeholder={t('namePlaceholder')}
+            onChange={(event) => change({ name: event.target.value })}
+          />
+        </label>
+        <label>
+          {t('host')}
+          <input
+            autoFocus={!known}
+            required
+            value={profile.host}
+            spellCheck={false}
+            placeholder={template === 'console' || template === 'nas' ? '192.168.1.20' : 'ftp.example.org'}
+            onChange={(event) => change({ host: event.target.value.trim() })}
+          />
+        </label>
+        <label className="short">
+          {t('port')}
+          <input
+            type="number"
+            min={1}
+            max={65535}
+            value={profile.port || ''}
+            placeholder={String(usualPort[profile.protocol])}
+            onChange={(event) => change({ port: Number(event.target.value) })}
+          />
+        </label>
+        <label>
+          {t('user')}
+          <input
+            value={profile.user}
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(event) => change({ user: event.target.value })}
+          />
+        </label>
+        <label>
+          {t(ssh && profile.keyFile ? 'passphrase' : 'password')}
+          <input
+            type="password"
+            value={password}
+            autoComplete="off"
+            placeholder={known && profile.savePassword ? t('passwordKept') : ''}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+        </label>
+        {ssh && (
+          <label className="wide">
+            {t('keyFile')}
+            <select value={profile.keyFile} onChange={(event) => change({ keyFile: event.target.value })}>
+              <option value="">{t('noKey')}</option>
+              {keys.map((key) => (
+                <option key={key}>{key}</option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={profile.savePassword}
+          onChange={(event) => change({ savePassword: event.target.checked })}
+        />
+        {t('passwordSafe')}
+      </label>
+      <details open={template === 'other'}>
+        <summary>{t('moreOptions')}</summary>
+        <div className="fields">
+          <label className="wide">
+            {t('protocol')}
+            <select
+              value={profile.protocol}
+              onChange={(event) => {
+                const protocol = event.target.value as Protocol;
+                const usual = profile.port === usualPort[profile.protocol];
+                change({ protocol, port: usual ? 0 : profile.port });
+              }}
+            >
+              <option value="auto">{t('auto')}</option>
+              <option value="ftps">{t('ftps')}</option>
+              <option value="ftps-implicit">{t('ftpsImplicit')}</option>
+              <option value="sftp">{t('sftp')}</option>
+              <option value="ftp">{t('ftp')}</option>
+            </select>
+          </label>
+          <label>
+            {t('remoteDir')}
+            <input
+              value={profile.remoteDir}
+              spellCheck={false}
+              placeholder="/"
+              onChange={(event) => change({ remoteDir: event.target.value })}
+            />
+          </label>
+          <label>
+            {t('localDir')}
+            <input
+              value={profile.localDir}
+              spellCheck={false}
+              onChange={(event) => change({ localDir: event.target.value })}
+            />
+          </label>
+          <label className="short">
+            {t('parallel')}
+            <input
+              type="number"
+              min={1}
+              max={10}
+              value={profile.parallel}
+              onChange={(event) => change({ parallel: Number(event.target.value) || 1 })}
+            />
+          </label>
+        </div>
+        {!ssh && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={profile.active}
+              onChange={(event) => change({ active: event.target.checked })}
+            />
+            {t('activeMode')}
+          </label>
+        )}
+      </details>
+      <footer>
+        {!known && (
+          <button
+            type="button"
+            className="soft"
+            disabled={busy || !profile.host}
+            onClick={() => void submit(false)}
+          >
+            {t('connectOnce')}
+          </button>
+        )}
+        <button className="main" disabled={busy}>
+          {t(busy ? 'connecting' : 'saveAndConnect')}
+        </button>
+      </footer>
+    </form>
+  );
+}

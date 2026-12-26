@@ -1,0 +1,241 @@
+import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { isTauri } from '@tauri-apps/api/core';
+import { lazy, Suspense, useEffect, useRef } from 'react';
+import { Conflicts } from './dialogs/Conflicts';
+import { Palette } from './dialogs/Palette';
+import { Ask, Confirm, Identity, Rights, SettingsDialog } from './dialogs/Simple';
+import { Compare, DeepLook, Search, ServerDialog, UsageDialog } from './dialogs/Tools';
+import { useText } from './i18n';
+import { dismiss, transfer } from './lib/actions';
+import { findTab, get, openDialog, set, useStore, type Dialog, type Tab } from './lib/store';
+import { Dock } from './parts/Dock';
+import { Home } from './parts/Home';
+import { Icon, type IconName } from './parts/Icon';
+import { Pane } from './parts/Pane';
+import { River } from './parts/River';
+import { TopBar } from './parts/TopBar';
+
+// The editor is the heaviest part, and most visits do not need it.
+const Editor = lazy(() => import('./dialogs/Editor'));
+
+export function App() {
+  const settings = useStore((state) => state.settings);
+  const active = useStore((state) => state.active);
+  const tab = useStore((state) => state.tabs.find((item) => item.id === state.active));
+  const dialogs = useStore((state) => state.dialogs);
+  const jobs = useStore((state) => state.jobs);
+  const conflicts = Object.values(jobs).filter((job) => job.state === 'conflict');
+
+  useEffect(() => {
+    document.documentElement.lang = settings.lang;
+    document.documentElement.dataset.theme = settings.theme;
+  }, [settings]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        if (get().dialogs.length === 0) openDialog({ kind: 'palette' });
+      }
+      // F5 would reload the page of the window.
+      if (event.key === 'F5') event.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    const stop = getCurrentWebview().onDragDropEvent(({ payload }) => {
+      if (payload.type !== 'drop' || payload.paths.length === 0) return;
+      const { x, y } = payload.position.toLogical(window.devicePixelRatio);
+      const spot = document.elementFromPoint(x, y)?.closest('[data-drop="remote"]');
+      const open = findTab(get().active);
+      if (!spot || !open) return;
+      const into = spot.getAttribute('data-folder') ?? open.remote.path;
+      const items = payload.paths.map((path) => ({ path, kind: 'file' as const }));
+      void transfer(open.id, 'upload', items, into);
+    });
+    return () => void stop.then((off) => off());
+  }, []);
+
+  return (
+    <>
+      <TopBar />
+      {active === 'home' || !tab ? <Home /> : <Workspace tab={tab} key={tab.id} />}
+      {dialogs.map((dialog, index) => (
+        <DialogView dialog={dialog} key={index} />
+      ))}
+      {conflicts.length > 0 && dialogs.length === 0 && <Conflicts jobs={conflicts} key="conflicts" />}
+      <Menu />
+      <Toasts />
+    </>
+  );
+}
+
+function Workspace({ tab }: { tab: Tab }) {
+  const t = useText();
+  const tool = (kind: 'search' | 'compare' | 'usage', icon: IconName) => (
+    <button onClick={() => openDialog({ kind, tab: tab.id })}>
+      <Icon name={icon} />
+      {t(kind)}
+    </button>
+  );
+  return (
+    <main className="workspace">
+      <div className="toolbar">
+        {tool('search', 'search')}
+        {tool('compare', 'tools')}
+        {tool('usage', 'nas')}
+        <button onClick={() => openDialog({ kind: 'server', tab: tab.id })}>
+          <Icon name="info" />
+          {t('serverDetails')}
+        </button>
+      </div>
+      <div className="banks">
+        <Pane tab={tab} side="local" />
+        <River tab={tab} />
+        <Pane tab={tab} side="remote" />
+      </div>
+      <Dock />
+    </main>
+  );
+}
+
+function DialogView({ dialog }: { dialog: Dialog }) {
+  const tab = useStore((state) =>
+    'tab' in dialog ? state.tabs.find((item) => item.id === dialog.tab) : undefined,
+  );
+  switch (dialog.kind) {
+    case 'ask':
+      return <Ask dialog={dialog} />;
+    case 'confirm':
+      return <Confirm dialog={dialog} />;
+    case 'identity':
+      return <Identity dialog={dialog} />;
+    case 'rights':
+      return <Rights dialog={dialog} />;
+    case 'settings':
+      return <SettingsDialog />;
+    case 'palette':
+      return <Palette />;
+    case 'editor':
+      return (
+        <Suspense>
+          <Editor target={dialog.target} />
+        </Suspense>
+      );
+  }
+  if (!tab) return null;
+  switch (dialog.kind) {
+    case 'deepLook':
+      return <DeepLook tab={tab} />;
+    case 'search':
+      return <Search tab={tab} />;
+    case 'usage':
+      return <UsageDialog tab={tab} />;
+    case 'compare':
+      return <Compare tab={tab} />;
+    case 'server':
+      return <ServerDialog tab={tab} />;
+  }
+}
+
+function Menu() {
+  const menu = useStore((state) => state.menu);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menu || !box.current) return;
+    const { width, height } = box.current.getBoundingClientRect();
+    box.current.style.left = `${Math.min(menu.x, window.innerWidth - width - 8)}px`;
+    box.current.style.top = `${Math.min(menu.y, window.innerHeight - height - 8)}px`;
+    const before = document.activeElement as HTMLElement | null;
+    box.current.querySelector('button')?.focus();
+    const close = (event: Event) => {
+      if (event instanceof KeyboardEvent && event.key !== 'Escape') return;
+      if (event.type === 'pointerdown' && box.current?.contains(event.target as Node)) return;
+      set({ menu: null });
+    };
+    const events = ['pointerdown', 'keydown', 'blur', 'resize'] as const;
+    events.forEach((name) => window.addEventListener(name, close));
+    return () => {
+      events.forEach((name) => window.removeEventListener(name, close));
+      before?.focus?.();
+    };
+  }, [menu]);
+  if (!menu) return null;
+  // No line at the start, at the end, or twice in a row.
+  const items = menu.items.filter(
+    (item, index, list) => item || (index > 0 && list[index - 1] && list[index + 1]),
+  );
+  return (
+    <div
+      className="menu"
+      role="menu"
+      ref={box}
+      onContextMenu={(event) => event.preventDefault()}
+      onKeyDown={(event) => {
+        const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+        if (!step) return;
+        event.preventDefault();
+        const buttons = [...event.currentTarget.querySelectorAll('button')];
+        const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+        buttons[(at + step + buttons.length) % buttons.length].focus();
+      }}
+    >
+      {items.map((item, index) =>
+        item ? (
+          <button
+            key={index}
+            role="menuitem"
+            className={item.danger ? 'danger' : undefined}
+            onClick={() => {
+              set({ menu: null });
+              item.run();
+            }}
+          >
+            {item.label}
+            {item.shortcut && <kbd>{item.shortcut}</kbd>}
+          </button>
+        ) : (
+          <hr key={index} />
+        ),
+      )}
+    </div>
+  );
+}
+
+function Toasts() {
+  const t = useText();
+  const toasts = useStore((state) => state.toasts);
+  const box = useRef<HTMLDivElement>(null);
+  // A popover sits above the open dialogs.
+  useEffect(() => {
+    box.current?.hidePopover();
+    if (toasts.length > 0) box.current?.showPopover();
+  }, [toasts]);
+  return (
+    <div className="toasts" role="status" popover="manual" ref={box}>
+      {toasts.map(({ id, tone, title, help, raw }) => (
+        <div key={id} className={`toast ${tone}`}>
+          <Icon name={tone === 'good' ? 'check' : 'info'} />
+          <div>
+            <strong>{title}</strong>
+            {help && <p>{help}</p>}
+            {raw && (tone === 'bad' ? <Raw label={t('details')} text={raw} /> : <code>{raw}</code>)}
+          </div>
+          <button className="round" aria-label={t('close')} onClick={() => dismiss(id)}>
+            <Icon name="close" size={14} />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const Raw = ({ label, text }: { label: string; text: string }) => (
+  <details>
+    <summary>{label}</summary>
+    <code>{text}</code>
+  </details>
+);

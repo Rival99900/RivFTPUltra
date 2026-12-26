@@ -1,0 +1,80 @@
+import { useMemo, useState } from 'react';
+import { useText } from '../i18n';
+import { connect, create, label, load, refresh } from '../lib/actions';
+import { closeDialog, openDialog, patchPane, set, useStore } from '../lib/store';
+import { Modal } from './Modal';
+
+const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/** Every action by its name, for those who prefer the keyboard. */
+export function Palette() {
+  const t = useText();
+  const { profiles, active, tabs, side } = useStore();
+  const [text, setText] = useState('');
+  const [at, setAt] = useState(0);
+  const tab = tabs.find((item) => item.id === active);
+
+  const actions = useMemo(() => {
+    const list: { name: string; run: () => void }[] = [];
+    if (tab) {
+      const { id } = tab;
+      list.push(
+        { name: t('search'), run: () => openDialog({ kind: 'search', tab: id }) },
+        { name: t('compare'), run: () => openDialog({ kind: 'compare', tab: id }) },
+        { name: t('usage'), run: () => openDialog({ kind: 'usage', tab: id }) },
+        { name: t('deepLook'), run: () => openDialog({ kind: 'deepLook', tab: id }) },
+        { name: t('serverDetails'), run: () => openDialog({ kind: 'server', tab: id }) },
+        { name: t('newFolder'), run: () => create(id, side, 'folder') },
+        { name: t('newFile'), run: () => create(id, 'remote', 'file') },
+        { name: t('refresh'), run: () => refresh(id) },
+        {
+          name: t(tab.remote.hidden ? 'hideHidden' : 'showHidden'),
+          run: () => {
+            patchPane(id, 'remote', { hidden: !tab.remote.hidden });
+            void load(id, 'remote');
+          },
+        },
+      );
+    }
+    for (const item of tabs)
+      if (item.id !== active)
+        list.push({ name: label(item.session.profile), run: () => set({ active: item.id }) });
+    if (active !== 'home') list.push({ name: t('home'), run: () => set({ active: 'home' }) });
+    for (const profile of profiles)
+      list.push({ name: `${t('connect')}: ${label(profile)}`, run: () => void connect(profile) });
+    list.push({ name: t('settings'), run: () => openDialog({ kind: 'settings' }) });
+    return list;
+  }, [tab, tabs, active, profiles, side, t]);
+
+  const shown = actions.filter((action) => plain(action.name).includes(plain(text)));
+  const run = (index: number) => {
+    closeDialog();
+    shown[index]?.run();
+  };
+  return (
+    <Modal title={t('palette')} size="medium" onSubmit={() => run(at)}>
+      <input
+        aria-label={t('palette')}
+        value={text}
+        spellCheck={false}
+        onChange={(event) => {
+          setText(event.target.value);
+          setAt(0);
+        }}
+        onKeyDown={(event) => {
+          const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+          if (!step || shown.length === 0) return;
+          event.preventDefault();
+          setAt((at + step + shown.length) % shown.length);
+        }}
+      />
+      <div className="palette">
+        {shown.map((action, index) => (
+          <button type="button" key={action.name} aria-current={index === at} onClick={() => run(index)}>
+            {action.name}
+          </button>
+        ))}
+      </div>
+    </Modal>
+  );
+}

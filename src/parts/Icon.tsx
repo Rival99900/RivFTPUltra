@@ -1,0 +1,80 @@
+import type { Entry } from '../lib/types';
+
+/** Drawn for the app on a 20 by 20 grid, 1.6 stroke. */
+const shapes = {
+  up: 'M10 16V5M5.500 9 10 4.500 14.500 9',
+  refresh: 'M16 10a6 6 0 1 1-1.900-4.400M16.300 3v3.400h-3.400',
+  plus: 'M10 4.500v11M4.500 10h11',
+  close: 'm5.500 5.500 9 9m0-9-9 9',
+  search: 'M13 13l3.500 3.500M14 8.800a5.200 5.200 0 1 1-10.400 0 5.200 5.200 0 0 1 10.400 0z',
+  settings: 'M4 6h6m4 0h2M4 14h2m4 0h6M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 16a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+  servers: 'M4 4.500h12v4.500H4zM4 11h12v4.500H4zM6.800 6.800h.01M6.800 13.200h.01',
+  lock: 'M5 9h10v7H5zM7 9V6.800a3 3 0 0 1 6 0V9',
+  unlock: 'M5 9h10v7H5zM7 9V6.500a3 3 0 0 1 5.800-1',
+  right: 'M4 10h11.500M11 5.500l4.500 4.500-4.500 4.500',
+  left: 'M16 10H4.500M9 5.500 4.500 10 9 14.500',
+  chevron: 'm8 5.500 4.500 4.500L8 14.500',
+  down: 'm5.500 8 4.500 4.500L14.500 8',
+  check: 'm4.500 10.500 3.700 3.700 7.300-8',
+  pause: 'M7.500 5v10M12.500 5v10',
+  play: 'M7 4.800v10.400l8-5.200z',
+  tools: 'M4 5h12M4 10h8M4 15h5M15 12v5M12.500 14.500h5',
+  info: 'M10 9.200V14M10 6.400h.01M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0z',
+  lantern:
+    'M7 7.500h6l1.200 6.500H5.800zM6.800 16.500h6.400M8 7.500V6a2 2 0 0 1 4 0v1.500M10 2.500V4M10 10v1.800',
+  website:
+    'M3 10a7 7 0 1 0 14 0 7 7 0 0 0-14 0zM3 10h14M10 3c2.400 2.200 2.400 11.800 0 14M10 3c-2.400 2.200-2.400 11.800 0 14',
+  ssh: 'M3.500 4.500h13v11h-13zM6.500 8l2.200 2-2.200 2M10.500 12.500h3',
+  console:
+    'M6.500 6h7c2.500 0 3.800 7.500 2.300 8.600-1.500 1-2.400-2.100-3.800-2.100H8c-1.400 0-2.300 3.100-3.800 2.100C2.700 13.500 4 6 6.500 6zM7 8.300v2M6 9.300h2M12.800 9.300h.01',
+  nas: 'M5 3.500h10v13H5zM5 8h10M5 12.200h10M12.500 5.800h.01M12.500 10.100h.01M12.500 14.400h.01',
+  other: 'M4 6h6m4 0h2M4 14h2m4 0h6M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 16a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+  desktop: 'M3.500 4.500h13v8.500h-13zM7.500 16h5M10 13v3',
+  home: 'M4 9.500 10 4l6 5.500M5.500 8.500V16h9V8.500',
+} as const;
+
+export type IconName = keyof typeof shapes;
+
+export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
+  return (
+    <svg className="icon" width={size} height={size} viewBox="0 0 20 20" aria-hidden="true">
+      <path d={shapes[name]} />
+    </svg>
+  );
+}
+
+const families: Record<string, string> = {
+  image: 'png jpg jpeg gif webp svg ico bmp avif dds',
+  code: 'html htm css scss js mjs cjs ts tsx jsx php py rb go rs c h cpp java sh bat ps1 sql json xml yml yaml toml vue lua',
+  archive: 'zip gz tar rar 7z xz bz2 tgz iso pkg deb jar',
+  media: 'mp3 wav ogg flac mp4 mkv avi mov webm at9',
+};
+
+function family(name: string): string {
+  const ext = name.toLowerCase().split('.').pop() ?? '';
+  return Object.keys(families).find((key) => families[key].split(' ').includes(ext)) ?? 'plain';
+}
+
+/** A folder, a sheet with a colored corner, or a sheet with an arrow for links. */
+export function FileIcon({ entry }: { entry: Entry }) {
+  if (entry.kind === 'dir')
+    return (
+      <svg className="file-icon folder" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+        <path d="M2.500 5.500a1.500 1.500 0 0 1 1.500-1.500h3.600l1.900 2H16a1.500 1.500 0 0 1 1.500 1.500V15a1.500 1.500 0 0 1-1.500 1.500H4A1.500 1.500 0 0 1 2.500 15z" />
+      </svg>
+    );
+  const type = entry.kind === 'link' ? 'link' : family(entry.name);
+  return (
+    <svg className={`file-icon ${type}`} width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+      <path
+        className="sheet"
+        d="M5 2.500h6.500L16 7v9.500a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1z"
+      />
+      {type === 'link' ? (
+        <path className="sign" d="M7 14c0-3 1.500-4.500 5-4.500M10 7.300l2.300 2.200L10 11.700" />
+      ) : (
+        <path className="corner" d="M11.500 2.500 16 7h-3.500a1 1 0 0 1-1-1z" />
+      )}
+    </svg>
+  );
+}

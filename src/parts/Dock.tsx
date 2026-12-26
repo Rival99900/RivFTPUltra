@@ -1,0 +1,168 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { explain, useText } from '../i18n';
+import type { Key } from '../i18n/en';
+import { clearJobs, controlJobs } from '../lib/actions';
+import { formatDuration, formatSize } from '../lib/format';
+import { set, useStore } from '../lib/store';
+import type { Job, JobState } from '../lib/types';
+import { Icon } from './Icon';
+
+const order: Record<JobState, number> = {
+  running: 0,
+  conflict: 1,
+  failed: 2,
+  waiting: 3,
+  paused: 4,
+  cancelled: 5,
+  skipped: 6,
+  done: 7,
+};
+const SHOWN = 300;
+
+export function Dock() {
+  const t = useText();
+  const dock = useStore((state) => state.dock);
+  const jobs = useStore((state) => state.jobs);
+  const preparing = useStore((state) => state.preparing);
+  const list = useMemo(
+    () => Object.values(jobs).sort((a, b) => order[a.state] - order[b.state] || b.id - a.id),
+    [jobs],
+  );
+  const ids = (...states: JobState[]) =>
+    list.filter((job) => states.includes(job.state)).map((job) => job.id);
+  const active = ids('running', 'waiting');
+  const stopped = ids('paused', 'failed');
+  const over = ids('done', 'skipped', 'cancelled');
+  // Nothing to show yet: the room goes to the files.
+  const still = dock === 'transfers' && list.length === 0;
+  const tab = (name: 'transfers' | 'activity', count?: number) => (
+    <button aria-expanded={dock === name} onClick={() => set({ dock: dock === name ? null : name })}>
+      {t(name)}
+      {count ? <b>{count}</b> : null}
+    </button>
+  );
+
+  return (
+    <section className={`dock${dock ? ' open' : ''}${still ? ' still' : ''}`}>
+      <header>
+        {tab('transfers', active.length)}
+        {tab('activity')}
+        <span className="space" />
+        {dock === 'transfers' && (
+          <>
+            {active.length > 0 && (
+              <button className="soft" onClick={() => void controlJobs('pause', active)}>
+                {t('pauseAll')}
+              </button>
+            )}
+            {stopped.length > 0 && (
+              <button className="soft" onClick={() => void controlJobs('resume', stopped)}>
+                {t('resumeAll')}
+              </button>
+            )}
+            {over.length > 0 && (
+              <button className="soft" onClick={() => void clearJobs()}>
+                {t('clearDone')}
+              </button>
+            )}
+          </>
+        )}
+      </header>
+      {dock === 'transfers' && (
+        <div className="jobs">
+          {preparing > 0 && <p className="hint">{t('preparing')}</p>}
+          {list.length === 0 && preparing === 0 && <p className="hint">{t('noTransfers')}</p>}
+          {list.slice(0, SHOWN).map((job) => (
+            <JobRow key={job.id} job={job} />
+          ))}
+        </div>
+      )}
+      {dock === 'activity' && <Activity />}
+    </section>
+  );
+}
+
+function JobRow({ job }: { job: Job }) {
+  const t = useText();
+  const lang = useStore((state) => state.settings.lang);
+  const share = job.state === 'done' ? 1 : job.size > 0 ? Math.min(1, job.done / job.size) : 0;
+  const left = job.speed > 0 ? (job.size - job.done) / job.speed : Infinity;
+  const problem = job.error && explain(lang, job.error.code);
+  const button = (
+    icon: 'pause' | 'play' | 'close' | 'refresh',
+    text: Key,
+    action: Parameters<typeof controlJobs>[0],
+  ) => (
+    <button
+      className="round"
+      aria-label={`${t(text)} ${job.name}`}
+      title={t(text)}
+      onClick={() => void controlJobs(action, [job.id])}
+    >
+      <Icon name={icon} size={16} />
+    </button>
+  );
+  return (
+    <div className={`job ${job.state}`}>
+      <Icon name={job.way === 'upload' ? 'right' : 'left'} />
+      <span className="job-name">
+        <span className="cut" title={job.way === 'upload' ? job.remote : job.local}>
+          {job.name}
+        </span>
+        {problem && (
+          <small title={job.error?.message}>
+            {problem.title}. {problem.help}
+          </small>
+        )}
+      </span>
+      <progress max={1} value={share} aria-label={job.name} />
+      <span className="job-size">
+        {job.state === 'running' || job.state === 'paused'
+          ? `${formatSize(job.done, lang)} / ${formatSize(job.size, lang)}`
+          : formatSize(job.size, lang)}
+      </span>
+      <span className="job-state">
+        {job.state === 'running' && Number.isFinite(left)
+          ? t('timeLeft', { time: formatDuration(left, lang) })
+          : t(`state_${job.state}`)}
+      </span>
+      <span className="job-buttons">
+        {(job.state === 'running' || job.state === 'waiting') && button('pause', 'pause', 'pause')}
+        {job.state === 'paused' && button('play', 'resume', 'resume')}
+        {(job.state === 'failed' || job.state === 'cancelled') && button('refresh', 'retry', 'resume')}
+        {['running', 'waiting', 'paused', 'conflict'].includes(job.state) &&
+          button('close', 'stop', 'cancel')}
+      </span>
+    </div>
+  );
+}
+
+function Activity() {
+  const t = useText();
+  const lang = useStore((state) => state.settings.lang);
+  const log = useStore((state) => state.log);
+  const active = useStore((state) => state.active);
+  const box = useRef<HTMLDivElement>(null);
+  const [stick, setStick] = useState(true);
+  const lines = useMemo(() => log.filter((line) => line.session === active).slice(-400), [log, active]);
+
+  useEffect(() => {
+    if (stick) box.current?.scrollTo({ top: box.current.scrollHeight });
+  }, [lines, stick]);
+
+  return (
+    <div
+      className="activity"
+      ref={box}
+      onScroll={({ currentTarget: at }) => setStick(at.scrollHeight - at.scrollTop - at.clientHeight < 30)}
+    >
+      {lines.length === 0 && <p className="hint">{t('noActivity')}</p>}
+      {lines.map((line, index) => (
+        <div key={index} className={line.way}>
+          <time>{new Date(line.at * 1000).toLocaleTimeString(lang)}</time>
+          <span>{line.text}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
