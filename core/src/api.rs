@@ -18,7 +18,7 @@ use crate::remote::{Progress, Trust};
 use crate::session::Session;
 use crate::store::Store;
 use crate::transfers::{Choice, Ends, Item, State, Transfers, Way};
-use crate::{filezilla, local, nearby, reveal, sshconfig, tools, trash_bin};
+use crate::{console, filezilla, local, nearby, reveal, sfo, sshconfig, tools, trash_bin};
 
 /// Sends an event to the interface.
 pub type Events = Arc<dyn Fn(&str, Value) + Send + Sync>;
@@ -118,6 +118,7 @@ impl App {
                 "settings": self.store.settings(),
                 "profiles": self.store.profiles(),
                 "places": local::places(),
+                "titles": self.store.titles(),
                 "home": local::home(),
                 "windows": cfg!(windows),
                 "version": env!("CARGO_PKG_VERSION"),
@@ -195,19 +196,6 @@ impl App {
             }
             "remote.create" => self.create(args).await,
             "remote.rename" => self.rename(args).await,
-            "remote.chmod" => {
-                let (paths, mode): (Vec<String>, u32) = (field(args, "paths")?, field(args, "mode")?);
-                self.session(args)?
-                    .run(|remote| {
-                        Box::pin(async move {
-                            for path in paths {
-                                remote.chmod(&path, mode & 0o7777).await?;
-                            }
-                            Ok(Value::Null)
-                        })
-                    })
-                    .await
-            }
             "remote.raw" => {
                 let line = text(args, "line")?;
                 self.session(args)?.run(|remote| Box::pin(async move { remote.raw(line.trim()).await })).await
@@ -227,8 +215,7 @@ impl App {
 
             "remote.copy" => {
                 let (from, to) = (text(args, "from")?, text(args, "to")?);
-                self.session(args)?.run(|remote| Box::pin(async move { remote.copy(&from, &to).await })).await?;
-                Ok(Value::Null)
+                self.copy(&*self.session(args)?, from, to).await
             }
             "remote.space" => {
                 let path = text(args, "path")?;
@@ -238,8 +225,9 @@ impl App {
             }
             "trash.put" => {
                 let (session, paths): (_, Vec<String>) = (self.session(args)?, field(args, "paths")?);
-                let home = session.home.clone();
-                let moved = session.run(|r| Box::pin(async move { trash_bin::put(r, &home, &paths).await })).await?;
+                let bin = bin_of(&session, paths.first().map_or("", String::as_str));
+                let bin = bin.ok_or_else(|| Error::new("no_trash", ""))?;
+                let moved = session.run(|r| Box::pin(async move { trash_bin::put(r, &bin, &paths).await })).await?;
                 Ok(json!(moved))
             }
             "trash.restore" => {
@@ -249,7 +237,24 @@ impl App {
                     .await?;
                 Ok(Value::Null)
             }
-            "trash.folder" => Ok(json!(trash_bin::folder(&self.session(args)?.home))),
+            "trash.folder" => {
+                let (session, near): (_, Option<String>) = (self.session(args)?, field(args, "path")?);
+                // Any name will do: the bin is the one of the disk that holds this folder.
+                let near = crate::model::join(near.as_deref().unwrap_or("/"), "x");
+                Ok(json!(bin_of(&session, &near).unwrap_or_else(|| "/data/.rivftp-trash".into())))
+            }
+
+            // ---------------------------------------------------------- consoles
+            "console.labels" => {
+                let (dir, names): (String, Vec<String>) = (text(args, "path")?, field(args, "names")?);
+                self.labels(&*self.session(args)?, &dir, names).await
+            }
+            "console.icon" => {
+                let session = self.session(args)?;
+                let id = text(args, "id")?;
+                let id = console::title_id(&id).ok_or_else(|| Error::new("bad_request", id.as_str()))?.to_owned();
+                self.icon(&session, &id).await
+            }
 
             // ---------------------------------------------------------- long jobs, with progress
             "task.nearby" => {
@@ -260,8 +265,15 @@ impl App {
                 self.tasks.lock().unwrap().remove(&id);
                 Ok(json!(found?))
             }
-            "task.deepLook" | "task.search" | "task.usage" | "task.delete" | "task.compare" => {
-                self.task(name, args).await
+            "task.deepLook" | "task.search" | "task.usage" | "task.delete" | "task.compare" | "task.measure"
+            | "task.fingerprint" | "task.spots" | "task.rights" => self.task(name, args).await,
+            "local.measure" => {
+                let paths: Vec<PathBuf> = field(args, "paths")?;
+                blocking(move || Ok(tools::measure_here(&paths))).await
+            }
+            "local.fingerprint" => {
+                let path: PathBuf = field(args, "path")?;
+                blocking(move || tools::fingerprint_here(&path)).await.map(Value::from)
             }
             "task.cancel" => {
                 if let Some(task) = self.tasks.lock().unwrap().get(&text(args, "task")?) {
@@ -333,6 +345,14 @@ impl App {
             "local.mkdir" => {
                 let path: PathBuf = field(args, "path")?;
                 blocking(move || Ok(std::fs::create_dir(path)?)).await.map(|()| Value::Null)
+            }
+            "local.create" => {
+                let path: PathBuf = field(args, "path")?;
+                blocking(move || local::create(&path)).await.map(|()| Value::Null)
+            }
+            "local.copy" => {
+                let (paths, into): (Vec<PathBuf>, PathBuf) = (field(args, "paths")?, field(args, "into")?);
+                blocking(move || local::copy(&paths, &into)).await.map(|names| json!(names))
             }
             "local.rename" => {
                 let (from, to): (PathBuf, PathBuf) = (field(args, "from")?, field(args, "to")?);
@@ -561,11 +581,28 @@ impl App {
                 let extra: Option<Vec<String>> = field(args, "names")?;
                 let mut tell = tell;
                 let step = |at: usize, of: usize| tell(json!({ "at": at, "of": of }));
-                reveal::look(&mut remote, path, &extra.unwrap_or_default(), progress, step)
+                let on_console = session.profile.looks_like_console();
+                reveal::look(&mut remote, path, &extra.unwrap_or_default(), on_console, progress, step)
                     .await
                     .map(|found| json!(found))
             }
-            "task.search" => tools::search(&mut remote, path, &text(args, "pattern")?, progress, tell).await,
+            "task.search" => {
+                let query: tools::Query = serde_json::from_value(args.clone())?;
+                tools::search(&mut remote, path, &query, progress, tell).await
+            }
+            "task.spots" => console::spots(&mut remote).await.map(|spots| json!(spots)),
+            "task.fingerprint" => tools::fingerprint(&mut remote, path, progress, tell).await.map(Value::from),
+            "task.rights" => {
+                let targets: Vec<Target> = field(args, "targets")?;
+                let targets: Vec<_> = targets.into_iter().map(|target| (target.path, target.kind)).collect();
+                let (mode, reach) = (field(args, "mode")?, field(args, "reach")?);
+                tools::set_rights(&mut remote, &targets, mode, reach, progress, tell).await
+            }
+            "task.measure" => {
+                let targets: Vec<Target> = field(args, "targets")?;
+                let targets: Vec<_> = targets.into_iter().map(|target| (target.path, target.kind)).collect();
+                tools::measure(&mut remote, &targets, progress, tell).await
+            }
             "task.usage" => tools::usage(&mut remote, path, progress, tell).await,
             "task.delete" => {
                 let targets: Vec<Target> = field(args, "targets")?;
@@ -620,6 +657,9 @@ impl App {
                 .await?
         };
         let mut out = json!({ "path": path, "entry": info, "size": bytes.len() });
+        if let Some(fields) = sfo::read(&bytes) {
+            out["fields"] = json!(fields);
+        }
         match decode(&bytes) {
             Some((text, encoding)) => {
                 out["encoding"] = encoding.into();
@@ -686,6 +726,74 @@ impl App {
             .await?;
         let backup = if old.is_empty() { None } else { Some(self.store.back_up(&session.profile.host, path, &old)?) };
         Ok((entry, backup))
+    }
+
+    /// A second copy on the same server. When the server cannot do it, the file makes the trip
+    /// through this computer.
+    async fn copy(&self, session: &Session, from: String, to: String) -> Result<Value> {
+        let place = self.store.dir().join("open").join(crate::store::short_hash(&format!("{from}:{to}")));
+        let draft = place.clone();
+        let result = session
+            .run(|remote| {
+                Box::pin(async move {
+                    if remote.stat(&to).await?.is_some() {
+                        return Err(Error::new("exists", to));
+                    }
+                    if remote.info().can_copy {
+                        return remote.copy(&from, &to).await;
+                    }
+                    tokio::fs::create_dir_all(draft.parent().unwrap_or(&draft)).await?;
+                    let progress = Progress::default();
+                    remote.download(&from, 0, &mut tokio::fs::File::create(&draft).await?, &progress).await?;
+                    remote.upload(&to, 0, &mut tokio::fs::File::open(&draft).await?, &progress).await
+                })
+            })
+            .await;
+        std::fs::remove_file(place).ok();
+        result.map(|()| Value::Null)
+    }
+
+    /// The names of games and accounts. A game keeps its name, so it is only asked once in a life.
+    async fn labels(&self, session: &Session, dir: &str, names: Vec<String>) -> Result<Value> {
+        let mut known = self.store.titles();
+        let key = |name: &str| console::title_id(name).map(str::to_owned);
+        let missing: Vec<String> =
+            names.iter().filter(|name| key(name).is_none_or(|id| !known.contains_key(&id))).cloned().collect();
+        let mut out = std::collections::BTreeMap::new();
+        if !missing.is_empty() {
+            let mut remote = session.borrow().await?;
+            out = console::labels(&mut remote, dir, &missing).await?;
+            session.give_back(remote);
+            let games = out.iter().filter(|(id, _)| key(id).is_some());
+            let before = known.len();
+            known.extend(games.map(|(id, name)| (id.clone(), name.clone())));
+            if known.len() > before {
+                self.store.save_titles(&known)?;
+            }
+        }
+        out.extend(
+            names.iter().filter_map(|name| key(name)).filter_map(|id| Some((id.clone(), known.get(&id)?.clone()))),
+        );
+        Ok(json!(out))
+    }
+
+    async fn icon(&self, session: &Session, id: &str) -> Result<Value> {
+        let _turn = session.pictures.acquire().await.map_err(|_| Error::cancelled())?;
+        let mut remote = session.borrow().await?;
+        let mut found = None;
+        for path in console::icons(id) {
+            let mut bytes = Vec::new();
+            match remote.download(&path, 0, &mut bytes, &Progress::default()).await {
+                Ok(()) if !bytes.is_empty() => {
+                    found = Some(bytes);
+                    break;
+                }
+                Err(error) if error.is_connection() => return Err(error),
+                _ => {}
+            }
+        }
+        session.give_back(remote);
+        Ok(found.map_or(Value::Null, |bytes| json!(base64::engine::general_purpose::STANDARD.encode(bytes))))
     }
 
     /// A picture for the gallery. It uses a connection of its own, so the folders stay quick.
@@ -807,6 +915,15 @@ impl App {
 
     pub fn data_dir(&self) -> &Path {
         self.store.dir()
+    }
+}
+
+/// The bin that fits this path, when there can be one.
+fn bin_of(session: &Session, path: &str) -> Option<String> {
+    if session.profile.looks_like_console() {
+        trash_bin::console_folder(path)
+    } else {
+        Some(trash_bin::folder(&session.home))
     }
 }
 

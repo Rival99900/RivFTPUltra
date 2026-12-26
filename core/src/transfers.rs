@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use tokio::fs;
 use tokio::io::AsyncSeekExt;
 use tokio::sync::oneshot;
@@ -660,11 +659,7 @@ fn same_content(here: String, there: Option<String>, job: &Job) -> Result<()> {
 }
 
 async fn sha256(path: PathBuf) -> Result<String> {
-    let hash = tokio::task::spawn_blocking(move || {
-        let mut hasher = Sha256::new();
-        std::io::copy(&mut std::fs::File::open(path)?, &mut hasher)?;
-        Ok::<_, Error>(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
-    });
+    let hash = tokio::task::spawn_blocking(move || crate::tools::fingerprint_here(&path));
     hash.await.map_err(|error| Error::new("system", error.to_string()))?
 }
 

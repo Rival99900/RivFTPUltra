@@ -2,6 +2,7 @@
 //! development bridge both talk to it through [`api::App::call`] and an event callback.
 
 pub mod api;
+pub mod console;
 pub mod error;
 pub mod filezilla;
 pub mod ftp;
@@ -13,6 +14,7 @@ pub mod nearby;
 pub mod remote;
 pub mod reveal;
 pub mod session;
+pub mod sfo;
 pub mod sftp;
 pub mod sshconfig;
 pub mod store;

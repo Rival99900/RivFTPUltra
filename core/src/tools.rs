@@ -5,6 +5,7 @@ use std::path::Path;
 
 use serde::Serialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::error::{Error, Result};
 use crate::ftp::within;
@@ -38,27 +39,230 @@ pub fn matches(pattern: &str, name: &str) -> bool {
     pattern[p..].iter().all(|&c| c == '*')
 }
 
+/// What to look for. Everything that is asked must be true at once.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Query {
+    pub pattern: String,
+    /// Only the items that other programs do not show.
+    pub hidden: bool,
+    /// Words inside the file.
+    pub inside: String,
+}
+
+/// Files larger than this are not opened to look for words.
+const READABLE: u64 = 4 << 20;
+
 pub async fn search(
     remote: &mut Remote,
     root: &str,
-    pattern: &str,
+    query: &Query,
     progress: &Progress,
     mut tell: impl FnMut(Value),
 ) -> Result<Value> {
-    let (mut folders, mut found) = (0_usize, 0_usize);
-    let closed = walk(remote, root, progress, |dir, entries| {
+    let (mut folders, mut found, mut closed) = (0_usize, 0_usize, 0_usize);
+    let words = query.inside.to_lowercase();
+    let mut todo = vec![root.to_owned()];
+    while let Some(dir) = todo.pop() {
+        if progress.cancel.is_cancelled() {
+            return Err(Error::cancelled());
+        }
+        let entries = match remote.list(&dir).await {
+            Ok(entries) => entries,
+            Err(error) if error.is_connection() || dir == root => return Err(error),
+            Err(_) => {
+                closed += 1;
+                continue;
+            }
+        };
         folders += 1;
-        let hits: Vec<Value> = entries
-            .iter()
-            .filter(|entry| matches(pattern, &entry.name))
-            .map(|entry| json!({ "dir": dir, "entry": entry }))
-            .collect();
+        todo.extend(entries.iter().filter(|entry| entry.kind == Kind::Dir).map(|entry| join(&dir, &entry.name)));
+        let hit = |entry: &&Entry| {
+            matches(&query.pattern, &entry.name)
+                && (!query.hidden || entry.hidden.is_some())
+                && (words.is_empty() || (entry.kind == Kind::File && entry.size <= READABLE))
+        };
+        let mut hits = Vec::new();
+        for entry in entries.iter().filter(hit) {
+            if progress.cancel.is_cancelled() {
+                return Err(Error::cancelled());
+            }
+            if words.is_empty() || holds(remote, &join(&dir, &entry.name), &words).await? {
+                hits.push(json!({ "dir": dir, "entry": entry }));
+            }
+        }
         found += hits.len();
         tell(json!({ "folders": folders, "at": dir, "hits": hits }));
-        true
-    })
-    .await?;
-    Ok(json!({ "folders": folders, "found": found, "closed": closed.len() }))
+    }
+    Ok(json!({ "folders": folders, "found": found, "closed": closed }))
+}
+
+async fn holds(remote: &mut Remote, path: &str, words: &str) -> Result<bool> {
+    let mut bytes = Vec::new();
+    match remote.download(path, 0, &mut bytes, &Progress::default()).await {
+        Err(error) if error.is_connection() => Err(error),
+        read => Ok(read.is_ok() && String::from_utf8_lossy(&bytes).to_lowercase().contains(words)),
+    }
+}
+
+/// Which items of a folder receive new rights.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Reach {
+    /// The chosen items and nothing else.
+    Chosen,
+    All,
+    Files,
+    Folders,
+}
+
+pub async fn set_rights(
+    remote: &mut Remote,
+    targets: &[(String, Kind)],
+    mode: u32,
+    reach: Reach,
+    progress: &Progress,
+    mut tell: impl FnMut(Value),
+) -> Result<Value> {
+    let mut paths = Vec::new();
+    for (path, kind) in targets {
+        if *kind != Kind::Dir || reach == Reach::Chosen {
+            if reach != Reach::Folders {
+                paths.push(path.clone());
+            }
+            continue;
+        }
+        let mut inside = Vec::new();
+        walk(remote, path, progress, |dir, entries| {
+            if reach != Reach::Files {
+                inside.push(dir.to_owned());
+            }
+            if reach != Reach::Folders {
+                let files = entries.iter().filter(|entry| entry.kind == Kind::File);
+                inside.extend(files.map(|entry| join(dir, &entry.name)));
+            }
+            true
+        })
+        .await?;
+        // From the inside to the outside: a folder may close behind us.
+        inside.sort_by_key(|path| std::cmp::Reverse(path.matches('/').count()));
+        paths.extend(inside);
+    }
+    let (mut done, mut failed) = (0_u64, Vec::new());
+    for path in paths {
+        if progress.cancel.is_cancelled() {
+            return Err(Error::cancelled());
+        }
+        match remote.chmod(&path, mode & 0o7777).await {
+            Ok(()) => done += 1,
+            Err(error) if error.is_connection() => return Err(error),
+            Err(error) => failed.push(json!({ "path": path, "error": error })),
+        }
+        tell(json!({ "done": done, "at": path }));
+    }
+    Ok(json!({ "done": done, "failed": failed }))
+}
+
+/// How much some items weigh, everything inside them included.
+pub async fn measure(
+    remote: &mut Remote,
+    targets: &[(String, Kind)],
+    progress: &Progress,
+    mut tell: impl FnMut(Value),
+) -> Result<Value> {
+    let (mut size, mut files, mut folders, mut hidden, mut closed) = (0, 0_u64, 0_u64, 0_u64, 0);
+    for (path, kind) in targets {
+        if *kind != Kind::Dir {
+            files += 1;
+            size += remote.stat(path).await?.map_or(0, |entry| entry.size);
+            continue;
+        }
+        let refused = walk(remote, path, progress, |dir, entries| {
+            folders += u64::from(dir != path);
+            for entry in entries {
+                hidden += u64::from(entry.hidden.is_some());
+                if entry.kind != Kind::Dir {
+                    files += 1;
+                    size += entry.size;
+                }
+            }
+            tell(json!({ "size": size, "files": files, "folders": folders }));
+            true
+        })
+        .await?;
+        closed += refused.len();
+    }
+    Ok(json!({ "size": size, "files": files, "folders": folders, "hidden": hidden, "closed": closed }))
+}
+
+/// The same on this computer.
+pub fn measure_here(paths: &[std::path::PathBuf]) -> Value {
+    let (mut size, mut files, mut folders, mut hidden, mut closed) = (0, 0_u64, 0_u64, 0_u64, 0_u64);
+    let mut todo = paths.to_vec();
+    while let Some(path) = todo.pop() {
+        let Ok(info) = std::fs::symlink_metadata(&path) else {
+            closed += 1;
+            continue;
+        };
+        let first = paths.contains(&path);
+        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        hidden += u64::from(!first && crate::local::describe(name, &path, &info).hidden.is_some());
+        if !info.is_dir() {
+            files += 1;
+            size += info.len();
+            continue;
+        }
+        folders += u64::from(!first);
+        match std::fs::read_dir(&path) {
+            Ok(inside) => todo.extend(inside.flatten().map(|item| item.path())),
+            Err(_) => closed += 1,
+        }
+    }
+    json!({ "size": size, "files": files, "folders": folders, "hidden": hidden, "closed": closed })
+}
+
+/// The SHA-256 of a file of the server. When the server cannot compute it, the file is read to
+/// the end without being kept.
+pub async fn fingerprint(
+    remote: &mut Remote,
+    path: &str,
+    progress: &Progress,
+    mut tell: impl FnMut(Value),
+) -> Result<String> {
+    if let Some(hash) = remote.sha256(path).await? {
+        return Ok(hash);
+    }
+    let size = remote.stat(path).await?.map_or(0, |entry| entry.size);
+    let (mut enter, mut exit) = tokio::io::duplex(256 << 10);
+    let read = async {
+        remote.download(path, 0, &mut enter, progress).await?;
+        drop(enter);
+        Ok(())
+    };
+    let sum = async {
+        use tokio::io::AsyncReadExt;
+        let (mut hasher, mut chunk, mut done) = (Sha256::new(), vec![0; 128 << 10], 0);
+        loop {
+            let count = exit.read(&mut chunk).await?;
+            if count == 0 {
+                return Ok::<_, Error>(hex(hasher));
+            }
+            hasher.update(&chunk[..count]);
+            done += count as u64;
+            tell(json!({ "at": done, "of": size }));
+        }
+    };
+    tokio::try_join!(read, sum).map(|((), hash)| hash)
+}
+
+pub fn fingerprint_here(path: &Path) -> Result<String> {
+    let mut hasher = Sha256::new();
+    std::io::copy(&mut std::fs::File::open(path)?, &mut hasher)?;
+    Ok(hex(hasher))
+}
+
+fn hex(hasher: Sha256) -> String {
+    hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// Where the space goes: the size of each item of the folder, and the largest files.

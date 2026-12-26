@@ -600,7 +600,9 @@ async fn rights_can_be_changed() {
         let path = format!("{}/logs/access.log", server.root());
         let disk = server.disk().join("logs/access.log");
         for mode in [0o600, 0o644] {
-            bench.call("remote.chmod", json!({ "session": session, "paths": [path], "mode": mode })).await;
+            let targets = json!([{ "path": path, "kind": "file" }]);
+            let args = json!({ "session": session, "task": "t", "path": "/", "targets": targets, "mode": mode, "reach": "chosen" });
+            bench.call("task.rights", args).await;
             assert_eq!(std::fs::metadata(&disk).unwrap().permissions().mode() & 0o777, mode, "{}", server.folder);
         }
     }
@@ -703,10 +705,28 @@ async fn a_server_copies_and_measures_by_itself() {
         .await;
     let job = bench.settle().await.remove(0);
     assert_eq!((&job["state"], &job["verified"]), (&json!("done"), &json!(true)), "{job}");
+}
 
+#[tokio::test(flavor = "multi_thread")]
+async fn rights_reach_what_is_inside() {
+    use std::os::unix::fs::PermissionsExt;
+    let bench = Bench::new();
     let session = bench.connect(VSFTPD).await;
-    let args = json!({ "session": session, "from": "/.env", "to": "/work/env" });
-    assert_eq!(bench.try_call("remote.copy", args).await.unwrap_err().code, "unsupported");
+    let (dir, disk) = VSFTPD.work("reach");
+    std::fs::create_dir(disk.join("a")).unwrap();
+    std::fs::create_dir(disk.join("a/b")).unwrap();
+    std::fs::write(disk.join("a/b/x.txt"), "x").unwrap();
+    // The account of the server must own what it changes.
+    std::process::Command::new("chown").arg("-R").arg("rivlab").arg(&disk).status().unwrap();
+    let mode = |path: &str| std::fs::metadata(disk.join(path)).unwrap().permissions().mode() & 0o777;
+    for (reach, bits, folder, file) in [("files", 0o640, 0o777, 0o640), ("folders", 0o750, 0o750, 0o640)] {
+        let targets = json!([{ "path": format!("{dir}/a"), "kind": "dir" }]);
+        let args =
+            json!({ "session": session, "task": "t", "path": "/", "targets": targets, "mode": bits, "reach": reach });
+        let answer = bench.call("task.rights", args).await;
+        assert_eq!(answer["failed"], json!([]), "{answer}");
+        assert_eq!((mode("a"), mode("a/b"), mode("a/b/x.txt")), (folder, folder, file), "{reach}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -828,4 +848,142 @@ async fn the_same_server_can_be_opened_twice() {
     bench.call("session.twin", json!({ "session": session, "as": "second" })).await;
     bench.call("session.close", json!({ "session": session })).await;
     assert!(!bench.list("second", "/").await.is_empty());
+}
+
+/// The folders of an invented PS4, behind a server that behaves like the ones of the consoles.
+const PS4: Server = Server { port: 2107, protocol: "ftp", folder: "ps4" };
+
+impl Bench {
+    async fn console(&self) -> String {
+        let mut profile = PS4.profile();
+        profile["template"] = "console".into();
+        profile["parallel"] = 1.into();
+        self.call("session.open", json!({ "session": "ps4", "profile": profile, "password": "" })).await;
+        "ps4".into()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_console_shows_what_it_leaves_out() {
+    let bench = Bench::new();
+    let session = bench.console().await;
+    // MLSD gives up on these folders, and LIST says nothing of the closed items.
+    let root = bench.list(&session, "/").await;
+    assert_eq!(names(&root), ["data", "mnt", "system", "system_data", "user"]);
+    for (folder, closed) in [("/system", "vsh"), ("/data", ".locked"), ("/mnt", "sandbox"), ("/user", "license")] {
+        let list = bench.list(&session, folder).await;
+        assert_eq!(list[closed]["hidden"], "closed", "{folder}: {:?}", names(&list));
+        assert!(list.len() > 1, "{folder}");
+    }
+    let rows = bench.call("remote.methods", json!({ "session": session, "path": "/user" })).await;
+    let count = |name: &str| rows.as_array().unwrap().iter().find(|row| row["name"] == name).unwrap()["count"].clone();
+    assert_eq!((count("LIST"), count("LIST -la"), count("NLST")), (json!(3), Value::Null, json!(4)));
+    assert_eq!(count("MLSD"), Value::Null);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_places_and_the_games_of_a_console() {
+    let bench = Bench::new();
+    let session = bench.console().await;
+    let spots = bench.call("task.spots", json!({ "session": session, "task": "t", "path": "/" })).await;
+    let ids: Vec<_> = spots.as_array().unwrap().iter().map(|spot| spot["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["saves", "trophies", "data", "goldhen", "games", "pictures", "databases", "settings", "usb"]);
+    assert_eq!((&spots[0]["user"], &spots[0]["path"]), (&json!("Marin"), &json!("/user/home/10aa20bb/savedata")));
+
+    let ask = |path: &str, names: Value| {
+        bench.call("console.labels", json!({ "session": session, "path": path, "names": names }))
+    };
+    let names = ask("/user/app", json!(["CUSA90001", "CUSA90002", "CUSA99999", "app.db"])).await;
+    assert_eq!(names, json!({ "CUSA90001": "The Lighthouse Keeper", "CUSA90002": "Paper Boats" }));
+    assert_eq!(ask("/user/home", json!(["10aa20bb"])).await, json!({ "10aa20bb": "Marin" }));
+    // Kept for the files of this computer and for the next time.
+    assert_eq!(bench.call("app.start", json!({})).await["titles"]["CUSA90002"], "Paper Boats");
+
+    let icon = bench.call("console.icon", json!({ "session": session, "id": "CUSA90001" })).await;
+    assert!(icon.as_str().unwrap().starts_with("iVBORw0KGgo"), "a PNG");
+    let none = bench.call("console.icon", json!({ "session": session, "id": "CUSA99999" })).await;
+    assert_eq!(none, Value::Null);
+
+    let sfo = json!({ "session": session, "path": "/system_data/priv/appmeta/CUSA90003/param.sfo" });
+    let file = bench.call("file.read", sfo).await;
+    assert_eq!(file["fields"][2], json!(["TITLE", "Night Gardens"]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_console_has_a_bin_on_each_disk() {
+    let bench = Bench::new();
+    let session = bench.console().await;
+    let (dir, disk) = (String::from("/data/work"), PS4.disk().join("data/work"));
+    std::fs::write(disk.join("gone.txt"), "x").unwrap();
+    let path = format!("{dir}/gone.txt");
+    let moved = bench.call("trash.put", json!({ "session": session, "paths": [path] })).await;
+    assert!(moved[0]["to"].as_str().unwrap().starts_with("/data/.rivftp-trash/"), "{moved}");
+    assert!(!disk.join("gone.txt").exists());
+    bench.call("trash.restore", json!({ "session": session, "items": moved })).await;
+    assert!(disk.join("gone.txt").exists());
+    // The disks of the system have none, and nothing is tried there.
+    let args = json!({ "session": session, "paths": ["/system/common/lib/demo.sprx"] });
+    assert_eq!(bench.try_call("trash.put", args).await.unwrap_err().code, "no_trash");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn looking_for_hidden_items_and_for_words() {
+    for server in ALL {
+        let bench = Bench::new();
+        let session = bench.connect(server).await;
+        let look = |query: Value| {
+            let mut args = json!({ "session": session, "task": "t", "path": format!("{}/public_html", server.root()) });
+            args.as_object_mut().unwrap().extend(query.as_object().unwrap().clone());
+            bench.call("task.search", args)
+        };
+        assert_eq!(look(json!({ "hidden": true })).await["found"], 3, "{}", server.folder);
+        assert_eq!(look(json!({ "inside": "REWRITEengine" })).await["found"], 1, "{}", server.folder);
+        assert_eq!(look(json!({ "inside": "margin", "pattern": "*.php" })).await["found"], 0, "{}", server.folder);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_weight_and_the_fingerprint_of_files() {
+    for server in ALL {
+        let bench = Bench::new();
+        let session = bench.connect(server).await;
+        let root = server.root();
+        let targets = json!([{ "path": format!("{root}/public_html"), "kind": "dir" }]);
+        let args = json!({ "session": session, "task": "t", "path": "/", "targets": targets });
+        let weight = bench.call("task.measure", args).await;
+        assert_eq!((&weight["files"], &weight["folders"]), (&json!(5), &json!(3)), "{}", server.folder);
+        let path = format!("{root}/.env");
+        let hash = bench.call("task.fingerprint", json!({ "session": session, "task": "t", "path": path })).await;
+        let here = bench.call("local.fingerprint", json!({ "path": server.disk().join(".env") })).await;
+        assert_eq!(hash, here, "{}", server.folder);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_works_on_every_server() {
+    for server in ALL {
+        let bench = Bench::new();
+        let session = bench.connect(server).await;
+        let (dir, disk) = server.work("copy");
+        std::fs::write(disk.join("a.bin"), vec![7; 300_000]).unwrap();
+        let args = json!({ "session": session, "from": format!("{dir}/a.bin"), "to": format!("{dir}/b.bin") });
+        bench.call("remote.copy", args.clone()).await;
+        assert_eq!(std::fs::read(disk.join("b.bin")).unwrap(), vec![7; 300_000], "{}", server.folder);
+        assert_eq!(bench.try_call("remote.copy", args).await.unwrap_err().code, "exists", "{}", server.folder);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_was_used_can_still_be_changed() {
+    let bench = Bench::new();
+    let mut profile = PUREFTPD.profile();
+    profile["name"] = "Mine".into();
+    let saved = bench.call("profile.save", json!({ "profile": profile })).await["profile"].clone();
+    let mut changed = saved.clone();
+    // What a browser gives for "now".
+    changed["lastUsed"] = json!(1_798_299_422.865);
+    changed["bookmarks"] = json!(["/public_html"]);
+    let answer = bench.call("profile.save", json!({ "profile": changed })).await;
+    assert_eq!(answer["profile"]["lastUsed"], 1_798_299_422);
+    assert_eq!(answer["profile"]["bookmarks"], json!(["/public_html"]));
 }

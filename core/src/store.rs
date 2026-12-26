@@ -1,7 +1,7 @@
 //! What the app remembers. Passwords go to the keychain of the system (Credential Manager,
 //! Keychain, Secret Service) and never to a file of the app.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -147,6 +147,15 @@ impl Store {
 
     pub fn save_trusted(&self, trusted: &HashMap<String, String>) -> Result<()> {
         write(&self.dir.join("trusted.json"), trusted)
+    }
+
+    /// The names of the games met on consoles, by their number.
+    pub fn titles(&self) -> BTreeMap<String, String> {
+        load(&self.dir.join("titles.json")).unwrap_or_default()
+    }
+
+    pub fn save_titles(&self, titles: &BTreeMap<String, String>) -> Result<()> {
+        write(&self.dir.join("titles.json"), titles)
     }
 
     pub fn settings(&self) -> Value {

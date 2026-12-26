@@ -139,6 +139,46 @@ pub fn rename(from: &Path, to: &Path) -> Result<()> {
     Ok(fs::rename(from, to)?)
 }
 
+/// Copies files and folders into another folder of this computer. A name already taken gets a
+/// number, so nothing is ever crushed. Returns the new names.
+pub fn copy(paths: &[PathBuf], into: &Path) -> Result<Vec<String>> {
+    let mut made = Vec::new();
+    for from in paths {
+        // A folder copied inside itself would never end.
+        if into.canonicalize()?.starts_with(from.canonicalize()?) && from.is_dir() {
+            return Err(Error::new("same_place", from.to_string_lossy()));
+        }
+        let name = from.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let taken = |name: &str| into.join(name).symlink_metadata().is_ok();
+        let name = if taken(&name) { free_name(&name, taken) } else { name };
+        copy_one(from, &into.join(&name))?;
+        made.push(name);
+    }
+    Ok(made)
+}
+
+fn copy_one(from: &Path, to: &Path) -> Result<()> {
+    let info = fs::symlink_metadata(from)?;
+    if info.is_dir() {
+        fs::create_dir(to)?;
+        for item in fs::read_dir(from)? {
+            let item = item?;
+            copy_one(&item.path(), &to.join(item.file_name()))?;
+        }
+    } else if info.is_file() || from.is_file() {
+        fs::copy(from, to)?;
+        if let Some(at) = modified(&info) {
+            set_modified(to, at).ok();
+        }
+    }
+    Ok(())
+}
+
+/// A new empty file, refused when the name is taken.
+pub fn create(path: &Path) -> Result<()> {
+    Ok(fs::File::options().write(true).create_new(true).open(path).map(|_| ())?)
+}
+
 /// Changing `Photo.JPG` to `photo.jpg` is fine even where both names mean the same file.
 fn same_file(a: &Path, b: &Path) -> bool {
     matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
@@ -260,6 +300,22 @@ mod tests {
         assert_eq!(safe_name("COM1", true), "_COM1");
         assert_eq!(safe_name("notes. . ", true), "notes");
         assert_eq!(safe_name("a:b?.txt", false), "a:b?.txt");
+    }
+
+    #[test]
+    fn copies_never_crush_anything() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+        fs::create_dir_all(a.join("deep/er")).unwrap();
+        fs::create_dir(&b).unwrap();
+        fs::write(a.join("deep/er/x.txt"), "x").unwrap();
+        fs::write(b.join("deep"), "mine").unwrap();
+        assert_eq!(copy(&[a.join("deep")], &b).unwrap(), ["deep (2)"]);
+        assert_eq!(fs::read_to_string(b.join("deep (2)/er/x.txt")).unwrap(), "x");
+        assert_eq!(fs::read_to_string(b.join("deep")).unwrap(), "mine");
+        assert_eq!(copy(&[a.join("deep")], &a.join("deep/er")).unwrap_err().code, "same_place");
+        create(&a.join("new.txt")).unwrap();
+        assert_eq!(create(&a.join("new.txt")).unwrap_err().code, "exists");
     }
 
     #[test]

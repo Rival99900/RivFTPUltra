@@ -20,6 +20,8 @@ pub enum Hidden {
     System,
     /// No listing command shows it: found by asking for its name.
     Unlisted,
+    /// The server gives its name and nothing else, not even its size.
+    Closed,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -98,7 +100,13 @@ pub struct Profile {
     pub web_address: String,
     /// Favorite folders on the server.
     pub bookmarks: Vec<String>,
+    #[serde(deserialize_with = "whole")]
     pub last_used: i64,
+}
+
+/// Seconds, whatever the interface kept behind the point.
+fn whole<'de, D: serde::Deserializer<'de>>(from: D) -> Result<i64, D::Error> {
+    f64::deserialize(from).map(|seconds| seconds as i64)
 }
 
 impl Default for Profile {
@@ -146,6 +154,9 @@ impl Profile {
         let home = self.host.parse().is_ok_and(|ip: std::net::Ipv4Addr| ip.is_private());
         let name = self.name.to_lowercase();
         let named = ["ps4", "ps5", "playstation", "console"].iter().any(|word| name.contains(word));
+        if self.template == "console" {
+            return true;
+        }
         home && self.protocol != Protocol::Sftp && (named || matches!(self.port, 1337 | 2121))
     }
 
@@ -187,4 +198,16 @@ pub fn parent(path: &str) -> &str {
 
 pub fn base_name(path: &str) -> &str {
     path.trim_end_matches('/').rsplit('/').next().unwrap_or(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_date_with_milliseconds_is_understood() {
+        let profile: Profile = serde_json::from_str(r#"{ "host": "a.org", "lastUsed": 1798299422.865 }"#).unwrap();
+        assert_eq!(profile.last_used, 1_798_299_422);
+        assert_eq!(serde_json::to_value(&profile).unwrap()["lastUsed"], 1_798_299_422);
+    }
 }

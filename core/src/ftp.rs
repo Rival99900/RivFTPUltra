@@ -1,6 +1,7 @@
 //! An FTP client written for this app. Libraries hide the raw answers, and those answers are
 //! exactly what is needed to find hidden files and to explain a refusal.
 
+use std::collections::HashSet;
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
@@ -11,7 +12,7 @@ use tokio::time::timeout;
 
 use crate::error::{Error, Result, system_words};
 use crate::listing;
-use crate::model::{Entry, Kind, Profile, Protocol, ServerInfo};
+use crate::model::{Entry, Hidden, Kind, Profile, Protocol, ServerInfo, join};
 use crate::names::NameBook;
 use crate::remote::{Log, Progress, Trust, copy};
 use crate::time;
@@ -20,6 +21,8 @@ use crate::tls::Tls;
 const CONNECT: Duration = Duration::from_secs(15);
 const ANSWER: Duration = Duration::from_secs(45);
 const DATA: Duration = Duration::from_secs(60);
+/// How many items known by their name only are looked at one by one in each folder.
+const NAMED: usize = 60;
 
 pub trait Stream: AsyncRead + AsyncWrite + Send + Sync + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Send + Sync + Unpin> Stream for T {}
@@ -49,7 +52,8 @@ impl Reply {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Reveal {
     Unknown,
-    ListAll,
+    /// With the options that this server understands.
+    ListAll(&'static str),
     StatAll,
     Nothing,
 }
@@ -74,6 +78,8 @@ pub struct Ftp {
     epsv: bool,
     cwd: Option<String>,
     reveal: Reveal,
+    /// The bare names are asked too: consoles leave out of their lists what they cannot describe.
+    ask_names: bool,
     /// A firewall lets the commands through, but not the connections that carry files.
     data_blocked: bool,
     pub home: String,
@@ -164,6 +170,7 @@ impl Ftp {
             epsv: server.is_ipv6(),
             cwd: None,
             reveal: Reveal::Unknown,
+            ask_names: profile.looks_like_console(),
             data_blocked: false,
             home: "/".into(),
         };
@@ -394,25 +401,72 @@ impl Ftp {
             other => other?,
         };
         let full = match self.reveal {
-            Reveal::Nothing => return Ok(normal),
-            Reveal::ListAll => self.list_all().await?,
+            Reveal::Nothing => Vec::new(),
+            Reveal::ListAll(line) => self.list_all(line).await?,
             Reveal::StatAll => self.stat_all().await?,
             Reveal::Unknown => self.learn(&normal).await?,
         };
-        Ok(listing::merge(normal, full))
+        let mut found = listing::merge(normal, full);
+        if self.ask_names {
+            let known = found.iter().map(|entry| entry.name.clone()).collect();
+            found.extend(self.only_named(dir, known, NAMED).await?);
+        }
+        Ok(found)
+    }
+
+    /// The items that the server names, but leaves out of its lists. It happens on consoles, for
+    /// everything the server is not allowed to describe.
+    pub async fn only_named(&mut self, dir: &str, known: HashSet<String>, most: usize) -> Result<Vec<Entry>> {
+        self.enter(dir).await?;
+        let raw = match self.fetch("NLST").await {
+            Ok(raw) => raw,
+            Err(error) if error.is_connection() => return Err(error),
+            Err(error) => {
+                // Another refusal only concerns this folder.
+                if error.code == "unsupported" {
+                    self.ask_names = false;
+                }
+                return Ok(Vec::new());
+            }
+        };
+        let mut missing: Vec<String> = raw
+            .split(|&byte| byte == b'\n')
+            .map(|line| self.names.decode(line.strip_suffix(b"\r").unwrap_or(line)))
+            .map(|name| crate::model::base_name(&name).to_owned())
+            .filter(|name| !matches!(name.as_str(), "" | "." | ".." | "/") && !known.contains(name))
+            .collect();
+        missing.sort();
+        missing.dedup();
+        let mut out = Vec::new();
+        for (index, name) in missing.into_iter().enumerate() {
+            // Each one costs a question, so a folder full of them is only named.
+            let known = if index < most { self.stat(&join(dir, &name)).await? } else { None };
+            let mut entry = known.unwrap_or_else(|| Entry { mtime: None, ..Entry::new(name, Kind::File) });
+            entry.hidden = Some(if entry.mtime.is_some() || entry.size > 0 || entry.kind == Kind::Dir {
+                Hidden::Server
+            } else {
+                Hidden::Closed
+            });
+            out.push(entry);
+        }
+        Ok(out)
     }
 
     async fn list_normal(&mut self) -> Result<Vec<Entry>> {
         if self.has("MLSD") || self.has("MLST") {
-            let raw = self.fetch("MLSD").await?;
-            return Ok(listing::parse_mlsd(&raw, &self.names));
+            match self.fetch("MLSD").await {
+                Ok(raw) => return Ok(listing::parse_mlsd(&raw, &self.names)),
+                Err(error) if error.is_connection() || error.code == "data_blocked" => return Err(error),
+                // Some servers give up on the whole list for one item that they cannot read.
+                Err(_) => {}
+            }
         }
         let raw = self.fetch("LIST").await?;
         Ok(listing::parse_list(&raw, &self.names, time::now()))
     }
 
-    async fn list_all(&mut self) -> Result<Vec<Entry>> {
-        match self.fetch("LIST -la").await {
+    async fn list_all(&mut self, line: &str) -> Result<Vec<Entry>> {
+        match self.fetch(line).await {
             Ok(raw) => Ok(listing::parse_list(&raw, &self.names, time::now())),
             Err(error) if error.is_connection() => Err(error),
             Err(_) => Ok(Vec::new()),
@@ -436,12 +490,14 @@ impl Ftp {
         let covers = |full: &[Entry]| {
             !full.is_empty() && normal.iter().all(|entry| full.iter().any(|other| other.name == entry.name))
         };
-        let full = self.list_all().await?;
-        if covers(&full) {
-            if !normal.is_empty() || full.iter().any(|entry| entry.hidden.is_some()) {
-                self.reveal = Reveal::ListAll;
+        for line in ["LIST -la", "LIST -a"] {
+            let full = self.list_all(line).await?;
+            if covers(&full) {
+                if !normal.is_empty() || full.iter().any(|entry| entry.hidden.is_some()) {
+                    self.reveal = Reveal::ListAll(line);
+                }
+                return Ok(full);
             }
-            return Ok(full);
         }
         let full = self.stat_all().await?;
         if covers(&full) {
@@ -493,9 +549,10 @@ impl Ftp {
     pub async fn compare_methods(&mut self, dir: &str) -> Result<Vec<(String, Option<usize>)>> {
         self.enter(dir).await?;
         let mut out = Vec::new();
-        for line in ["LIST", "LIST -la", "MLSD"] {
+        for line in ["LIST", "LIST -la", "LIST -a", "MLSD", "NLST"] {
             let count = match self.fetch(line).await {
                 Ok(raw) if line == "MLSD" => Some(listing::parse_mlsd(&raw, &self.names).len()),
+                Ok(raw) if line == "NLST" => Some(count_names(&raw)),
                 Ok(raw) => Some(listing::parse_list(&raw, &self.names, time::now()).len()),
                 Err(error) if error.is_connection() => return Err(error),
                 Err(_) => None,
@@ -747,6 +804,14 @@ async fn read_reply<S: AsyncRead + Unpin + ?Sized>(stream: &mut S, buffer: &mut 
         }
     }
     Ok(Reply { code, lines })
+}
+
+/// How many items a list of names holds, without the folder itself and its parent.
+fn count_names(raw: &[u8]) -> usize {
+    raw.split(|&byte| byte == b'\n')
+        .map(|line| line.strip_suffix(b"\r").unwrap_or(line))
+        .filter(|line| !matches!(*line, b"" | b"." | b".."))
+        .count()
 }
 
 /// `257 "/a ""quoted"" path" is current`: quotes inside the path are doubled.

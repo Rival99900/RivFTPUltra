@@ -19,27 +19,42 @@ pub fn folder(home: &str) -> String {
     join(home, FOLDER)
 }
 
+/// A console has several disks and a root that cannot be written, and nothing moves from one disk
+/// to another. So each disk has its own bin, and the disks of the system have none.
+pub fn console_folder(path: &str) -> Option<String> {
+    let mut parts = path.split('/').filter(|part| !part.is_empty());
+    let disk = match parts.next()? {
+        top @ ("data" | "user") => format!("/{top}"),
+        "mnt" => match parts.next()? {
+            disk if disk.starts_with("usb") || disk.starts_with("ext") => format!("/mnt/{disk}"),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    // The disk itself is not something to throw away.
+    parts.next().map(|_| join(&disk, FOLDER))
+}
+
 /// Moves the items to the bin, each time in a folder of its own named after the moment. When
 /// the account cannot do that, nothing is touched and the error says `no_trash`.
-pub async fn put(remote: &mut Remote, home: &str, paths: &[String]) -> Result<Vec<Moved>> {
-    let bin = folder(home);
-    if paths.iter().any(|path| *path == bin || path.starts_with(&format!("{bin}/"))) {
+pub async fn put(remote: &mut Remote, bin: &str, paths: &[String]) -> Result<Vec<Moved>> {
+    if paths.iter().any(|path| path == bin || path.starts_with(&format!("{bin}/"))) {
         return Err(Error::new("no_trash", "already in the bin"));
     }
     let refuse = |error: Error| if error.is_connection() { error } else { Error::new("no_trash", error.message) };
-    if remote.stat(&bin).await?.is_none() {
-        remote.make_dir(&bin).await.map_err(refuse)?;
+    if remote.stat(bin).await?.is_none() {
+        remote.make_dir(bin).await.map_err(refuse)?;
         // Only the account itself has a reason to look inside. Not every server can do this.
-        remote.chmod(&bin, 0o700).await.ok();
+        remote.chmod(bin, 0o700).await.ok();
         // On some web hosts the home is the site itself: what is deleted must not stay public.
         let closed = b"Require all denied\nDeny from all\n";
-        remote.upload(&join(&bin, ".htaccess"), 0, &mut &closed[..], &Progress::default()).await.ok();
+        remote.upload(&join(bin, ".htaccess"), 0, &mut &closed[..], &Progress::default()).await.ok();
     }
     let stamp = crate::time::format_ftp(crate::time::now());
-    let mut day = join(&bin, &stamp);
+    let mut day = join(bin, &stamp);
     let mut again = 2;
     while remote.stat(&day).await?.is_some() {
-        day = join(&bin, &format!("{stamp}-{again}"));
+        day = join(bin, &format!("{stamp}-{again}"));
         again += 1;
     }
     remote.make_dir(&day).await.map_err(refuse)?;
@@ -73,4 +88,18 @@ pub async fn restore(remote: &mut Remote, items: &[Moved]) -> Result<()> {
         remote.remove_dir(parent(&item.to)).await.ok();
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_disk_of_a_console_has_its_bin() {
+        assert_eq!(console_folder("/data/GoldHEN/x.json").as_deref(), Some("/data/.rivftp-trash"));
+        assert_eq!(console_folder("/mnt/usb0/a").as_deref(), Some("/mnt/usb0/.rivftp-trash"));
+        for path in ["/data", "/", "/system/x", "/mnt/usb0", "/mnt/sandbox/a", "/system_data/priv/a"] {
+            assert_eq!(console_folder(path), None, "{path}");
+        }
+    }
 }

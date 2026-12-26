@@ -4,6 +4,7 @@
 
 use std::collections::HashSet;
 
+use crate::console;
 use crate::error::Result;
 use crate::model::{Entry, Hidden, join};
 use crate::remote::{Progress, Remote};
@@ -66,12 +67,6 @@ pub const COMMON: &[&str] = &[
     ".DS_Store",
     "Thumbs.db",
     "desktop.ini",
-    // Consoles
-    "data",
-    "system_data",
-    "user",
-    "mnt",
-    "savedata",
 ];
 
 /// A longer list would look like an attack to the server, and would get the address banned.
@@ -81,15 +76,28 @@ pub async fn look(
     remote: &mut Remote,
     dir: &str,
     extra: &[String],
+    on_console: bool,
     progress: &Progress,
     mut step: impl FnMut(usize, usize),
 ) -> Result<Vec<Entry>> {
-    let known: HashSet<String> = remote.list(dir).await?.into_iter().map(|entry| entry.name).collect();
+    let mut known: HashSet<String> = remote.list(dir).await?.into_iter().map(|entry| entry.name).collect();
+    let mut found = Vec::new();
+    // The names that the server gives when it is asked for nothing else.
+    if let Remote::Ftp(ftp) = remote {
+        found = ftp.only_named(dir, known.clone(), MOST).await?;
+        known.extend(found.iter().map(|entry| entry.name.clone()));
+    }
+    // A console has its own usual names, and the ones of its games.
+    let usual: Vec<String> = if on_console {
+        console::usual_names(remote, dir).await?
+    } else {
+        COMMON.iter().map(|name| (*name).to_owned()).collect()
+    };
     let mut seen = HashSet::new();
     let names: Vec<&str> = extra
         .iter()
         .map(|name| name.trim())
-        .chain(COMMON.iter().copied())
+        .chain(usual.iter().map(String::as_str))
         .filter(|name| !name.is_empty() && !name.contains('/') && *name != "." && *name != "..")
         .filter(|name| !known.contains(*name) && seen.insert(*name))
         .take(MOST)
@@ -97,7 +105,6 @@ pub async fn look(
     // Servers that ignore upper and lower case would answer twice for the same file.
     let lower: HashSet<String> = known.iter().map(|name| name.to_lowercase()).collect();
 
-    let mut found = Vec::new();
     for (index, name) in names.iter().enumerate() {
         if progress.cancel.is_cancelled() {
             break;
