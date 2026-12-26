@@ -27,3 +27,11 @@ export function explain(lang: Lang, code: string): { title: string; help: string
     help: translate(lang, `err_${key}_help` as Key),
   };
 }
+
+/** What the system answered, in the language of the app. The words of a server stay as they are. */
+export function exactAnswer(lang: Lang, text: string): string {
+  return text.replace(/(\w+) \(os error (-?\d+)\)/g, (_, kind: string, number: string) => {
+    const key = `io_${kind}` in en ? `io_${kind}` : 'io_Other';
+    return translate(lang, 'systemCode', { text: translate(lang, key as Key), number });
+  });
+}

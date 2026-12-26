@@ -56,6 +56,21 @@ for (const [size, width, height] of [
         await page.keyboard.press('Escape');
         await expect(person.dialog()).toHaveCount(0);
       }
+      // The menus and the questions about files.
+      const file = page.locator('.bank-local .row').filter({ hasText: 'hello.txt' });
+      if (width > 700) {
+        await file.click({ button: 'right' });
+        expect(await tooWide(page), 'menu').toEqual([]);
+        await page.keyboard.press('Escape');
+        for (const key of ['F2', 'Delete', 'Control+k']) {
+          await file.click();
+          await page.keyboard.press(key);
+          await expect(person.dialog(), key).toBeVisible();
+          expect(await tooWide(page), key).toEqual([]);
+          await page.keyboard.press('Escape');
+          await expect(person.dialog()).toHaveCount(0);
+        }
+      }
       await page.locator('.top > .round').last().click();
       await expect(person.dialog()).toBeVisible();
       expect(await tooWide(page)).toEqual([]);
@@ -64,6 +79,24 @@ for (const [size, width, height] of [
         .getByRole('button', { name: /shortcuts|Raccourcis/ })
         .click();
       expect(await tooWide(page)).toEqual([]);
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+
+      // What the system answers is in the language of the app too.
+      const saved = await person.engine('profile.save', {
+        profile: { ...profile, name: 'Closed', host: '127.0.0.1', port: 9, protocol: 'ftp' },
+      });
+      await page.reload();
+      await page.getByRole('button', { name: /another page|autre page/ }).click();
+      expect(await tooWide(page), 'pages').toEqual([]);
+      await page.getByRole('menuitem', { name: 'Closed' }).click();
+      const toast = page.locator('.toast.bad');
+      await toast.locator('summary').click();
+      await expect(toast).toContainText(
+        lang === 'fr' ? 'L’appareil a refusé la connexion' : 'The device refused the connection',
+      );
+      expect(await tooWide(page), 'toast').toEqual([]);
+      await person.engine('profile.delete', { id: saved.profile.id });
     });
 
 test('a phone shows one side at a time, and works with a finger', async ({ browser, person }) => {

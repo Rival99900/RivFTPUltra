@@ -183,3 +183,6 @@ export function badNames(names: string[], others: Iterable<string>): Set<string>
   }
   return bad;
 }
+
+/** A device of the home network, by its address. */
+export const isHome = (host: string) => /^(10|127|192\.168|172\.(1[6-9]|2\d|3[01]))\.[\d.]+$/.test(host);

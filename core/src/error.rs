@@ -62,6 +62,15 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// The words of the system come in its own language, whatever the one of the app. Only the kind of
+/// the error and its number are kept, and the interface has a sentence for each kind.
+pub fn system_words(error: &std::io::Error) -> String {
+    match error.raw_os_error() {
+        Some(number) => format!("{:?} (os error {number})", error.kind()),
+        None => error.to_string(),
+    }
+}
+
 impl From<std::io::Error> for Error {
     fn from(error: std::io::Error) -> Self {
         use std::io::ErrorKind::*;
@@ -78,7 +87,7 @@ impl From<std::io::Error> for Error {
             InvalidData => "tls",
             _ => "system",
         };
-        Self::new(code, error.to_string())
+        Self::new(code, system_words(&error))
     }
 }
 
@@ -91,6 +100,16 @@ impl From<serde_json::Error> for Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn system_errors_have_no_language() {
+        let refused = std::io::Error::from_raw_os_error(if cfg!(windows) { 10061 } else { 111 });
+        if cfg!(any(windows, target_os = "linux")) {
+            let error = Error::from(refused);
+            assert_eq!(error.code, "refused");
+            assert!(error.message.starts_with("ConnectionRefused (os error 1"), "{}", error.message);
+        }
+    }
 
     #[test]
     fn replies_become_clear_codes() {

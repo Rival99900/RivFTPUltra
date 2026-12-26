@@ -7,7 +7,7 @@ import {
   type MouseEvent,
   type PointerEvent,
 } from 'react';
-import { explain, useText } from '../i18n';
+import { exactAnswer, explain, useText } from '../i18n';
 import type { Key } from '../i18n/en';
 import {
   allEntries,
@@ -56,6 +56,7 @@ import {
   type MenuItem,
   type Tab,
   useBank,
+  keyText,
 } from '../lib/store';
 import type { Entry, Side } from '../lib/types';
 import { allowFiles, mustAllowFiles } from '../lib/phone';
@@ -462,7 +463,7 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
         <button
           className="round"
           aria-label={t('refresh')}
-          title={`${t('refresh')} (F5)`}
+          title={`${t('refresh')} (${keyText('F5')})`}
           onClick={() => void load(tab.id, side)}
         >
           <Icon name="refresh" />
@@ -493,7 +494,7 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
           className="lantern"
           aria-pressed={pane.hidden}
           aria-label={t(pane.hidden ? 'hiddenShown' : 'hiddenOff')}
-          title={`${t(pane.hidden ? 'hideHidden' : 'showHidden')} (Ctrl H)`}
+          title={`${t(pane.hidden ? 'hideHidden' : 'showHidden')} (${keyText('Ctrl H')})`}
           onClick={() => patch({ hidden: !pane.hidden })}
         >
           <Icon name="lantern" />
@@ -551,7 +552,7 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
           <div className="empty">
             <strong>{problem.title}</strong>
             <p>{problem.help}</p>
-            {pane.error?.message && <code>{pane.error.message}</code>}
+            {pane.error?.message && <code>{exactAnswer(lang, pane.error.message)}</code>}
             <button className="soft" onClick={() => void load(tab.id, side)}>
               {t('tryAgain')}
             </button>

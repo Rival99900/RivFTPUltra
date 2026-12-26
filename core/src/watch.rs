@@ -20,7 +20,15 @@ pub struct Watch {
 
 /// Calls `saved` with the files that changed under `root`, in batches.
 pub fn start(root: &Path, saved: impl Fn(Vec<PathBuf>) + Send + 'static) -> Result<Watch> {
-    let trouble = |error: notify::Error| Error::new("watch", error.to_string());
+    let trouble = |error: notify::Error| {
+        Error::new(
+            "watch",
+            match &error.kind {
+                notify::ErrorKind::Io(source) => crate::error::system_words(source),
+                _ => error.to_string(),
+            },
+        )
+    };
     let waiting: Arc<Mutex<HashMap<PathBuf, Instant>>> = Arc::default();
     let seen = waiting.clone();
     // The watcher answers with real paths, so the comparison needs the real root.

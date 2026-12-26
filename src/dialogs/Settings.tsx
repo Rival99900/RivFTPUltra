@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { useText } from '../i18n';
 import type { Key } from '../i18n/en';
 import { saveSettings } from '../lib/actions';
-import { openDialog, useStore, type Settings } from '../lib/store';
+import { keyText, openDialog, useStore, type Settings } from '../lib/store';
 import { checkUpdate } from '../lib/update';
+import { SupportCard } from '../parts/Support';
 import { Modal } from './Modal';
 
 type Switch = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
@@ -11,7 +12,6 @@ type Switch = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }
 export function SettingsDialog() {
   const t = useText();
   const settings = useStore((state) => state.settings);
-  const version = useStore((state) => state.version);
   const [checking, setChecking] = useState(false);
   const choice = <K extends keyof Settings>(key: K, value: Settings[K], text: string) => (
     <button
@@ -102,7 +102,7 @@ export function SettingsDialog() {
           </button>
         </div>
       </section>
-      <p className="hint">{t('about', { version })}</p>
+      <SupportCard />
     </Modal>
   );
 }
@@ -134,7 +134,7 @@ export function Shortcuts() {
           <div key={keys}>
             <dt>{t(text)}</dt>
             <dd>
-              <kbd>{keys}</kbd>
+              <kbd>{keyText(keys)}</kbd>
             </dd>
           </div>
         ))}

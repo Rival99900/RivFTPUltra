@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { explain, useText } from '../i18n';
+import { exactAnswer, explain, useText } from '../i18n';
 import type { Key } from '../i18n/en';
 import { clearJobs, controlJobs } from '../lib/actions';
 import { formatDuration, formatSize } from '../lib/format';
@@ -125,7 +125,7 @@ function JobRow({ job }: { job: Job }) {
           {job.name}
         </span>
         {problem && (
-          <small title={job.error?.message}>
+          <small title={job.error ? exactAnswer(lang, job.error.message) : undefined}>
             {problem.title}. {problem.help}
           </small>
         )}

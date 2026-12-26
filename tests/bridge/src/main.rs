@@ -4,8 +4,9 @@
 use std::convert::Infallible;
 use std::sync::Arc;
 
-use axum::extract::State;
+use axum::extract::{Request, State};
 use axum::http::{StatusCode, Uri, header};
+use axum::middleware::{Next, from_fn};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -43,6 +44,15 @@ async fn events(State(bridge): State<Bridge>) -> Sse<impl Stream<Item = Result<E
     Sse::new(stream).keep_alive(KeepAlive::default())
 }
 
+/// A site that points its own name at this computer is not let in.
+async fn only_from_here(request: Request, next: Next) -> Response {
+    let host = request.headers().get(header::HOST).and_then(|value| value.to_str().ok()).unwrap_or_default();
+    match host.split(':').next() {
+        Some("127.0.0.1" | "localhost") => next.run(request).await,
+        _ => StatusCode::FORBIDDEN.into_response(),
+    }
+}
+
 async fn page(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     let path = if path.is_empty() || path.contains("..") { "index.html" } else { path };
@@ -75,6 +85,7 @@ async fn main() {
         .route("/call", post(call))
         .route("/events", get(events))
         .fallback(get(page))
+        .layer(from_fn(only_from_here))
         .with_state(Bridge { app, events: events_out });
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.expect("the port is free");
     println!("RivFTPUltra bridge on http://127.0.0.1:{port}");

@@ -1,7 +1,7 @@
 import { explain, translate } from '../i18n';
 import type { Key } from '../i18n/en';
 import { asEngineError, call, listenToEngine } from './engine';
-import { baseName, formatSize, freeName, isFolder, joinPath, parentPath, webLink } from './format';
+import { baseName, isHome, formatSize, freeName, isFolder, joinPath, parentPath, webLink } from './format';
 import {
   bankOf,
   closeDialog,
@@ -175,6 +175,15 @@ export function removeProfile(profile: Profile): void {
   });
 }
 
+/** The pages of the project, opened in the browser. */
+const LINKS = {
+  kofi: 'https://ko-fi.com/rival960',
+  github: 'https://github.com/Rival99900/RivFTPUltra',
+};
+
+export const openLink = (name: keyof typeof LINKS) =>
+  attempt(async () => void (await call('link.open', { url: LINKS[name] })));
+
 export const importServers = (from: 'filezilla' | 'sshConfig') =>
   attempt(async () => {
     const { added, withoutPassword, profiles } = await call<{
@@ -221,6 +230,8 @@ export async function connect(profile: Profile, options: ConnectOptions = {}): P
     return true;
   } catch (problem) {
     const error = asEngineError(problem);
+    // At home, the same question at each connection would only teach people to say yes.
+    const remember = profile.id !== '' && isHome(profile.host);
     const identity = ['cert_unknown', 'cert_changed', 'host_unknown', 'host_changed'];
     if (options.quiet) {
       complain({ ...error, message: `${label(profile)}: ${error.message}` });
@@ -230,9 +241,17 @@ export async function connect(profile: Profile, options: ConnectOptions = {}): P
       openDialog({
         kind: 'confirm',
         title: say('plainTitle'),
-        help: say('plainHelp', { host: profile.host }),
+        help: [say('plainHelp', { host: profile.host }), ...(remember ? [say('plainRemember')] : [])].join(
+          ' ',
+        ),
         confirm: say('plainContinue'),
-        done: () => again({ allowPlain: true }),
+        done: () => {
+          if (!remember) return again({ allowPlain: true });
+          void attempt(async () => {
+            const saved = await saveProfile({ ...profile, protocol: 'ftp' });
+            void connect(saved, { ...options, allowPlain: true });
+          });
+        },
       });
     } else if (['need_password', 'login', 'key_locked'].includes(error.code)) {
       openDialog({

@@ -12,7 +12,7 @@ it('waits for the file of this system before announcing a release', () => {
     tag_name: 'v0.2.0',
     body: null,
     html_url: 'https://github.com/',
-    assets: [{ name: 'RivFTPUltra-0.2.0-android.apk' }],
+    assets: [{ name: 'RivFTPUltra-0.2.0-Android.apk' }],
   };
   expect(updateFrom(release, 'android')?.version).toBe('0.2.0');
   expect(updateFrom(release, 'ios')).toBeNull();

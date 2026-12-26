@@ -9,7 +9,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, lookup_host};
 use tokio::time::timeout;
 
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, system_words};
 use crate::listing;
 use crate::model::{Entry, Kind, Profile, Protocol, ServerInfo};
 use crate::names::NameBook;
@@ -656,7 +656,7 @@ async fn open(host: &str, port: u16) -> Result<TcpStream> {
         lookup_host((host, port))
             .await
             .map(Iterator::collect)
-            .map_err(|error| Error::new("bad_host", error.to_string()))
+            .map_err(|error| Error::new("bad_host", system_words(&error)))
     })
     .await?;
     let mut last = Error::new("bad_host", host);

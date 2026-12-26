@@ -136,6 +136,19 @@ impl Profile {
         }
     }
 
+    /// The same account of the same server.
+    pub fn same_place(&self, other: &Self) -> bool {
+        self.host == other.host && self.user == other.user && self.port() == other.port()
+    }
+
+    /// A PS4 or a PS5 of the home network, by its usual ports or by the name it was given.
+    pub fn looks_like_console(&self) -> bool {
+        let home = self.host.parse().is_ok_and(|ip: std::net::Ipv4Addr| ip.is_private());
+        let name = self.name.to_lowercase();
+        let named = ["ps4", "ps5", "playstation", "console"].iter().any(|word| name.contains(word));
+        home && self.protocol != Protocol::Sftp && (named || matches!(self.port, 1337 | 2121))
+    }
+
     pub fn address(&self) -> String {
         format!("{}:{}", self.host, self.port())
     }

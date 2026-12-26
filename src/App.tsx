@@ -7,10 +7,10 @@ import { Batch } from './dialogs/Batch';
 import { SettingsDialog, Shortcuts } from './dialogs/Settings';
 import { Ask, Confirm, Identity, Rights } from './dialogs/Simple';
 import { Compare, DeepLook, Search, ServerDialog, UsageDialog } from './dialogs/Tools';
-import { useText } from './i18n';
+import { exactAnswer, useText } from './i18n';
 import type { Key } from './i18n/en';
 import { closeTab, dismiss, duplicateTab, label, load, stepTab, toggleLive, transfer } from './lib/actions';
-import { bankOf, findTab, get, openDialog, set, useStore, type Dialog, type Tab } from './lib/store';
+import { bankOf, findTab, get, keyText, openDialog, set, useStore, type Dialog, type Tab } from './lib/store';
 import type { Side } from './lib/types';
 import { goBack, keepAwake } from './lib/phone';
 import { useTaskbar } from './lib/taskbar';
@@ -261,7 +261,7 @@ function Menu() {
           >
             <span className="cut">{item.label}</span>
             {item.checked && <Icon name="check" size={16} />}
-            {item.shortcut && <kbd>{item.shortcut}</kbd>}
+            {item.shortcut && <kbd>{keyText(item.shortcut)}</kbd>}
           </button>
         ) : (
           <hr key={index} />
@@ -274,6 +274,7 @@ function Menu() {
 function Toasts() {
   const t = useText();
   const toasts = useStore((state) => state.toasts);
+  const lang = useStore((state) => state.settings.lang);
   const box = useRef<HTMLDivElement>(null);
   // A popover sits above the open dialogs.
   useEffect(() => {
@@ -288,7 +289,12 @@ function Toasts() {
           <div>
             <strong>{title}</strong>
             {help && <p>{help}</p>}
-            {raw && (tone === 'bad' ? <Raw label={t('details')} text={raw} /> : <code>{raw}</code>)}
+            {raw &&
+              (tone === 'bad' ? (
+                <Raw label={t('details')} text={exactAnswer(lang, raw)} />
+              ) : (
+                <code>{raw}</code>
+              ))}
           </div>
           {action && (
             <button

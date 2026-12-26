@@ -11,7 +11,7 @@ import { EditorView, keymap } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { basicSetup } from 'codemirror';
 import { useEffect, useRef, useState } from 'react';
-import { explain, useText } from '../i18n';
+import { exactAnswer, explain, useText } from '../i18n';
 import { complain, load, toast } from '../lib/actions';
 import { asEngineError, call } from '../lib/engine';
 import { formatDate, formatSize } from '../lib/format';
@@ -163,11 +163,11 @@ export default function Editor({ target }: { target: Target }) {
   return (
     <Modal title={name} size="sheet" onClose={leave}>
       <div className="editor">
-        {problem && (
+        {error && problem && (
           <div className="empty">
             <strong>{problem.title}</strong>
             <p>{problem.help}</p>
-            <code>{error?.message}</code>
+            <code>{exactAnswer(lang, error.message)}</code>
           </div>
         )}
         {file?.text !== undefined && <div className="code" ref={box} />}

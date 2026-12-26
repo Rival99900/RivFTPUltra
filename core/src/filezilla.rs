@@ -51,7 +51,7 @@ fn site(node: Node<'_, '_>) -> Option<(Profile, Option<String>)> {
         }
     });
     let name = text("Name");
-    let profile = Profile {
+    let mut profile = Profile {
         name: if name.is_empty() { host.clone() } else { name },
         template: if protocol == Protocol::Sftp { "ssh" } else { "website" }.into(),
         protocol,
@@ -65,6 +65,14 @@ fn site(node: Node<'_, '_>) -> Option<(Profile, Option<String>)> {
         host,
         ..Default::default()
     };
+    if profile.looks_like_console() {
+        // Console servers are simple: no encryption, and few connections at once.
+        profile.template = "console".into();
+        profile.parallel = 1;
+        if profile.protocol == Protocol::Auto {
+            profile.protocol = Protocol::Ftp;
+        }
+    }
     Some((profile, password))
 }
 

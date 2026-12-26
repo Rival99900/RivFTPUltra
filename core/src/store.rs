@@ -84,7 +84,19 @@ impl Store {
         fs::create_dir_all(&dir).ok();
         #[cfg(any(target_os = "android", target_os = "ios"))]
         vault::PLACE.set(dir.join("passwords")).ok();
-        let profiles = load(&dir.join("servers.json")).unwrap_or_default();
+        // Only this account may look at the servers and at the copies of their files.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).ok();
+        }
+        // Files left open in another program when the app was cut.
+        fs::remove_dir_all(dir.join("open")).ok();
+        let mut profiles: Vec<Profile> = load(&dir.join("servers.json")).unwrap_or_default();
+        for profile in profiles.iter_mut().filter(|item| item.template == "website" && item.looks_like_console()) {
+            profile.template = "console".into();
+            profile.parallel = 1;
+        }
         Self { dir, profiles: Mutex::new(profiles) }
     }
 

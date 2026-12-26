@@ -1,7 +1,7 @@
 import { useEffect, useRef, type MouseEvent } from 'react';
 import { useText } from '../i18n';
 import { closeTab, connect, duplicateTab, label } from '../lib/actions';
-import { openDialog, set, useStore, type Tab } from '../lib/store';
+import { keyText, openDialog, set, useStore, type Tab } from '../lib/store';
 import { installUpdate } from '../lib/update';
 import { Icon } from './Icon';
 import { Logo } from './Logo';
@@ -126,7 +126,7 @@ export function TopBar() {
       >
         <Icon name="search" size={16} />
         <span>{t('palette')}</span>
-        <kbd>Ctrl K</kbd>
+        <kbd>{keyText('Ctrl K')}</kbd>
       </button>
       <button
         className="round"

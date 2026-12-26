@@ -8,7 +8,7 @@ export interface Release {
 
 /** The end of the file that each system needs, when the app cannot replace itself. */
 const files: Record<string, string> = {
-  windows: '-portable.exe',
+  windows: '-Portable.exe',
   linux: '.deb',
   macos: '.dmg',
   android: '.apk',

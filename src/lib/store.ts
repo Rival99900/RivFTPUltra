@@ -233,3 +233,7 @@ export const openDialog = (dialog: Dialog) => set((state) => ({ dialogs: [...sta
 export const closeDialog = () => set((state) => ({ dialogs: state.dialogs.slice(0, -1) }));
 
 export type { Key };
+
+/** Macs have their own key where the others have Ctrl. */
+export const keyText = (keys: string) =>
+  get().platform === 'macos' ? keys.replaceAll(/Ctrl (?!Tab)/g, '⌘ ') : keys;

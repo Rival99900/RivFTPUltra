@@ -4,12 +4,22 @@ import { en, type Key } from './en';
 import { fr } from './fr';
 
 vi.stubGlobal('navigator', { language: 'en' });
-const { translate } = await import('.');
+const { exactAnswer, translate } = await import('.');
 
 const holes = (text: string) => [...new Set(text.match(/\{\w+\}/g))].sort();
 
 it('has the same blanks to fill in both languages', () => {
   for (const key of Object.keys(en) as Key[]) expect(holes(fr[key]), key).toEqual(holes(en[key]));
+});
+
+it('translates what the system answers, and nothing else', () => {
+  expect(exactAnswer('fr', 'ConnectionRefused (os error 10061)')).toBe(
+    'L’appareil a refusé la connexion (code système 10061)',
+  );
+  expect(exactAnswer('en', 'PS4: Uncategorized (os error 5)')).toBe(
+    'PS4: The system refused (system code 5)',
+  );
+  expect(exactAnswer('fr', '530 Login incorrect.')).toBe('530 Login incorrect.');
 });
 
 it('counts like people do', () => {

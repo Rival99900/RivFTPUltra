@@ -164,3 +164,30 @@ test('a saved server comes back, and the search shows hidden files', async ({ pa
   expect(saved).not.toContain('rivlab-pass');
   expect(existsSync(LAB)).toBe(true);
 });
+
+test('a server of the home network asks only once to go without encryption', async ({ page, person }) => {
+  await person.engine('profile.save', {
+    profile: { name: 'Box', host: '127.0.0.1', port: 2101, protocol: 'auto', user: 'rivlab' },
+    password: 'rivlab-pass',
+  });
+  await page.reload();
+  const box = page.locator('.server').filter({ hasText: 'Box' });
+  await box.click();
+  await person.dialog().getByLabel('Password').fill('rivlab-pass');
+  await page.keyboard.press('Enter');
+  await expect(person.dialog()).toContainText('this answer will be remembered');
+  await person.dialog().getByRole('button', { name: 'Connect without encryption' }).click();
+  await expect(page.locator('.bank-remote .row').first()).toBeVisible();
+  const { profiles } = await person.engine('app.start');
+  expect(profiles[0].protocol).toBe('ftp');
+});
+
+test('the thank you and the settings', async ({ page, person }) => {
+  await expect(page.locator('main').getByRole('button', { name: 'Support me on Ko-fi' })).toBeVisible();
+  await page.locator('.top > .round').last().click();
+  const card = person.dialog().locator('.support');
+  await expect(card).toContainText(/Version \d+\.\d+\.\d+, by Rival99900/);
+  await card.getByRole('button', { name: 'Support me on Ko-fi' }).click();
+  await card.getByRole('button', { name: 'See it on GitHub' }).click();
+  await expect(page.locator('.toast.bad')).toHaveCount(0);
+});

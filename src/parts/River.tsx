@@ -1,7 +1,7 @@
 import { useText } from '../i18n';
 import { transferSelection } from '../lib/actions';
 import { formatSize } from '../lib/format';
-import { useBank, useStore, type Tab } from '../lib/store';
+import { keyText, useBank, useStore, type Tab } from '../lib/store';
 import type { Job, Side } from '../lib/types';
 import { Icon } from './Icon';
 
@@ -32,7 +32,7 @@ export function River({ page }: { page: Tab }) {
         <button
           onClick={() => transferSelection(page.id, from)}
           disabled={tab[side].selected.size === 0}
-          title={`${t(help)} (Ctrl ⏎)`}
+          title={`${t(help)} (${keyText('Ctrl ⏎')})`}
         >
           <Icon name={from === 'local' ? 'right' : 'left'} size={22} />
           {t(text)}

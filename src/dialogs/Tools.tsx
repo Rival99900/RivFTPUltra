@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { useText } from '../i18n';
+import { exactAnswer, useText } from '../i18n';
 import type { Key } from '../i18n/en';
 import { complain, go, load, runTask, toast, transfer, type Item, type Progress } from '../lib/actions';
 import { call } from '../lib/engine';
@@ -381,6 +381,7 @@ interface Step {
 
 export function ServerDialog({ tab }: { tab: Tab }) {
   const t = useText();
+  const lang = useStore((state) => state.settings.lang);
   const { info } = tab.session;
   const { path } = tab.remote;
   const [steps, setSteps] = useState<Step[] | null>(null);
@@ -428,7 +429,11 @@ export function ServerDialog({ tab }: { tab: Tab }) {
           {steps && (
             <ul className="steps">
               {steps.map(({ step, ok, error }) => (
-                <li key={step} className={ok ? 'ok' : 'no'} title={error?.message}>
+                <li
+                  key={step}
+                  className={ok ? 'ok' : 'no'}
+                  title={error ? exactAnswer(lang, error.message) : undefined}
+                >
                   <Icon name={ok ? 'check' : 'close'} size={16} />
                   {t(`step_${step}` as Key)}
                   <b>{t(ok ? 'allowed' : 'refused')}</b>

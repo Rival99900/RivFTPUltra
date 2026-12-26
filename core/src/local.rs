@@ -114,7 +114,13 @@ pub fn set_modified(path: &Path, at: i64) -> Result<()> {
 /// Files go to the recycle bin, never straight to oblivion.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn delete(paths: &[PathBuf]) -> Result<()> {
-    trash::delete_all(paths).map_err(|error| Error::new("trash", error.to_string()))
+    trash::delete_all(paths).map_err(|error| {
+        let words = match &error {
+            trash::Error::Os { code, .. } => format!("Other (os error {code})"),
+            _ => error.to_string(),
+        };
+        Error::new("trash", words)
+    })
 }
 
 /// Phones have no recycle bin: the interface says so before asking.
@@ -182,6 +188,44 @@ pub fn safe_name(name: &str, windows: bool) -> String {
     if out.is_empty() || out == "." || out == ".." { "_".into() } else { out }
 }
 
+/// Files that the system runs instead of showing. One that comes from a server is never opened
+/// that way: it could be a trap.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn runs_when_opened(path: &Path) -> bool {
+    const PROGRAMS: &str = " appimage app application appref-ms bat bin chm cmd com command cpl csh desktop exe \
+        fish gadget hta inf jar jnlp js jse ksh lnk msc msi msix msp mst pif ps1 ps1xml psc1 psd1 psm1 py pyc pyw \
+        reg run scf scpt scr sct settingcontent-ms sh shb terminal tool url vb vbe vbs webloc workflow ws wsc wsf \
+        wsh xll zsh ";
+    let end = path.extension().map(|end| end.to_string_lossy().to_lowercase());
+    end.is_none_or(|end| PROGRAMS.contains(&format!(" {end} ")))
+}
+
+/// Opens a file in the usual program of this computer. With `edit`, a file that would run is
+/// shown as text instead.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn open(path: &Path, edit: bool) -> Result<()> {
+    if edit && runs_when_opened(path) {
+        if cfg!(windows) {
+            std::process::Command::new("notepad.exe").arg(path).spawn()?;
+            return Ok(());
+        }
+        if cfg!(target_os = "macos") {
+            std::process::Command::new("/usr/bin/open").arg("-t").arg(path).spawn()?;
+            return Ok(());
+        }
+        return Err(Error::new("would_run", ""));
+    }
+    opener::open(path).map_err(open_error)
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn open_error(error: opener::OpenError) -> Error {
+    match error {
+        opener::OpenError::Io(source) | opener::OpenError::Spawn { source, .. } => source.into(),
+        _ => Error::new("system", error.to_string()),
+    }
+}
+
 /// `photo.jpg` becomes `photo (2).jpg`, then `photo (3).jpg`.
 pub fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
     let (stem, ext) = match name.rfind('.') {
@@ -194,6 +238,17 @@ pub fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[test]
+    fn programs_from_a_server_are_not_run() {
+        for name in ["a.exe", "A.BAT", "x.txt.lnk", "run.sh", "page.hta", "no-extension", "s.ps1", "s.js"] {
+            assert!(runs_when_opened(Path::new(name)), "{name}");
+        }
+        for name in ["a.txt", "index.php", "style.css", "photo.jpg", "page.html", "data.json"] {
+            assert!(!runs_when_opened(Path::new(name)), "{name}");
+        }
+    }
 
     #[test]
     fn hostile_names_stay_in_their_folder() {

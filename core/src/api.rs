@@ -123,8 +123,8 @@ impl App {
                 "version": env!("CARGO_PKG_VERSION"),
                 "transfers": self.transfers.list(),
                 "sessions": self.open_sessions(),
-                "filezilla": filezilla::default_file(),
-                "sshConfig": sshconfig::default_file(),
+                "filezilla": self.new_in_filezilla(),
+                "sshConfig": self.new_in_ssh(),
                 "sshKeys": local::ssh_keys(),
                 "mobile": cfg!(any(target_os = "android", target_os = "ios")),
                 "platform": std::env::consts::OS,
@@ -348,16 +348,16 @@ impl App {
                 if !url.starts_with("https://") && !url.starts_with("http://") {
                     return Err(Error::new("bad_request", url));
                 }
-                blocking(move || opener::open_browser(url).map_err(|error| Error::new("system", error.to_string())))
-                    .await?;
+                // The tests have no browser to open.
+                if std::env::var_os("RIVFTP_NO_OPEN").is_none() {
+                    blocking(move || opener::open_browser(url).map_err(local::open_error)).await?;
+                }
                 Ok(Value::Null)
             }
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             "local.open" => {
                 let path: PathBuf = field(args, "path")?;
-                blocking(move || opener::open(path).map_err(|error| Error::new("system", error.to_string())))
-                    .await
-                    .map(|()| Value::Null)
+                blocking(move || local::open(&path, false)).await.map(|()| Value::Null)
             }
             _ => Err(Error::new("bad_request", name)),
         }
@@ -426,23 +426,37 @@ impl App {
         Ok(described)
     }
 
+    /// The file of FileZilla, when it holds a server that is not here yet.
+    fn new_in_filezilla(&self) -> Option<PathBuf> {
+        let known = self.store.profiles();
+        filezilla::default_file().filter(|file| {
+            let sites = std::fs::read_to_string(file).ok().and_then(|text| filezilla::read(&text).ok());
+            sites.is_some_and(|sites| sites.iter().any(|(site, _)| !known.iter().any(|item| item.same_place(site))))
+        })
+    }
+
+    fn new_in_ssh(&self) -> Option<PathBuf> {
+        let known = self.store.profiles();
+        sshconfig::default_file().filter(|file| {
+            let hosts = std::fs::read_to_string(file).map(|text| sshconfig::read(&text, &local::home()));
+            hosts.is_ok_and(|hosts| hosts.iter().any(|(host, _)| !known.iter().any(|item| item.same_place(host))))
+        })
+    }
+
     fn import_filezilla(&self, args: &Value) -> Result<Value> {
         let path: PathBuf = field(args, "path")?;
         let sites = filezilla::read(&std::fs::read_to_string(path)?)?;
         let known = self.store.profiles();
         let (mut added, mut without_password) = (0, 0);
         for (profile, password) in sites {
-            let same = |other: &Profile| {
-                other.host == profile.host && other.user == profile.user && other.port() == profile.port()
-            };
-            if known.iter().any(same) {
+            if known.iter().any(|other| other.same_place(&profile)) {
                 continue;
             }
             let saved = self.store.save_profile(profile)?;
             added += 1;
-            match password {
-                Some(password) => self.store.save_password(&saved.id, &password)?,
-                None => without_password += 1,
+            // A keychain that does not answer must not stop the import in the middle.
+            if password.is_none_or(|password| self.store.save_password(&saved.id, &password).is_err()) {
+                without_password += 1;
             }
         }
         Ok(json!({ "added": added, "withoutPassword": without_password, "profiles": self.store.profiles() }))
@@ -455,7 +469,7 @@ impl App {
         let mut ids: HashMap<String, String> = HashMap::new();
         let mut added = Vec::new();
         for (profile, jump) in hosts {
-            match known.iter().find(|other| other.name == profile.name && other.host == profile.host) {
+            match known.iter().find(|other| other.same_place(&profile)) {
                 Some(other) => drop(ids.insert(profile.name.clone(), other.id.clone())),
                 None => {
                     let saved = self.store.save_profile(profile)?;
@@ -742,7 +756,7 @@ impl App {
         // The tests have no program to open.
         if std::env::var_os("RIVFTP_NO_OPEN").is_none() {
             let file = file.clone();
-            blocking(move || opener::open(file).map_err(|error| Error::new("system", error.to_string()))).await?;
+            blocking(move || local::open(&file, true)).await?;
         }
         Ok(json!(file))
     }

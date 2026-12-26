@@ -7,6 +7,7 @@ import { useStore } from '../lib/store';
 import type { Device, Profile, Template } from '../lib/types';
 import { ConnectForm } from './ConnectForm';
 import { Icon } from './Icon';
+import { KofiButton } from './Support';
 
 const empty: Profile = {
   id: '',
@@ -145,6 +146,9 @@ export function Home() {
             )}
           </div>
         )}
+        <footer className="home-foot">
+          <KofiButton />
+        </footer>
       </section>
       <section className="home-new">
         <h2>{t('newConnection')}</h2>

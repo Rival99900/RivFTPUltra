@@ -15,7 +15,7 @@ use russh_sftp::protocol::{FileAttributes, FileType, OpenFlags, Packet, StatusCo
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, system_words};
 use crate::ftp::within;
 use crate::model::{Entry, Kind, Profile, ServerInfo, base_name};
 use crate::names::NameBook;
@@ -83,7 +83,7 @@ impl From<SftpError> for Error {
 
 fn ssh_error(error: &russh::Error) -> Error {
     match error {
-        russh::Error::IO(io) => Error::from(std::io::Error::new(io.kind(), io.to_string())),
+        russh::Error::IO(io) => Error { message: system_words(io), ..Error::from(std::io::Error::from(io.kind())) },
         russh::Error::ConnectionTimeout => Error::new("timeout", ""),
         other => Error::new("ssh", other.to_string()),
     }

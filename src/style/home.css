@@ -8,6 +8,8 @@
 }
 
 .home-saved {
+  display: flex;
+  flex-direction: column;
   padding: clamp(24px, 5vw, 56px);
 
   h2 {
@@ -265,4 +267,10 @@ summary {
   font-weight: 600;
   color: var(--water);
   width: fit-content;
+}
+
+.home-foot {
+  display: flex;
+  margin-top: auto;
+  padding-top: 32px;
 }

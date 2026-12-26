@@ -1,0 +1,95 @@
+/* A thank you, in the colors of the river: the wave rises a little under the pointer. */
+.kofi,
+.outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 38px;
+  padding: 0 16px 0 13px;
+  border-radius: 10px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.kofi {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--deep-2);
+  color: #e9f3f4;
+
+  &::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background: #0b7791;
+    clip-path: polygon(0 78%, 20% 70%, 40% 78%, 60% 70%, 80% 78%, 100% 70%, 100% 100%, 0 100%);
+    transition: clip-path 0.35s ease;
+  }
+
+  &:hover::before,
+  &:focus-visible::before {
+    clip-path: polygon(0 4%, 20% 0, 40% 4%, 60% 0, 80% 4%, 100% 0, 100% 100%, 0 100%);
+  }
+
+  .icon {
+    color: #5cd0dc;
+  }
+
+  &:hover .icon {
+    color: inherit;
+  }
+}
+
+.support {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 14px 16px;
+  padding: 18px;
+  border-radius: 14px;
+  background: #0b2e3a;
+  color: #e9f3f4;
+
+  svg {
+    flex: none;
+  }
+
+  p {
+    margin: 3px 0 2px;
+  }
+
+  small {
+    color: #a3c0c8;
+  }
+
+  .kofi {
+    background: #154656;
+  }
+
+  .outline {
+    box-shadow: inset 0 0 0 1px #3a6675;
+    color: inherit;
+
+    &:hover {
+      background: #154656;
+    }
+  }
+
+  :focus-visible {
+    outline-color: #5cd0dc;
+  }
+}
+
+.support-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  > button {
+    flex: 1 1 200px;
+  }
+}
