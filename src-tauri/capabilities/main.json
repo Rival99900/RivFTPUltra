@@ -1,0 +1,6 @@
+{
+  "identifier": "main",
+  "description": "The window may only call the engine and listen to its events.",
+  "windows": ["main"],
+  "permissions": ["core:event:default", "core:webview:default", "core:window:default"]
+}

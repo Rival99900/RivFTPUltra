@@ -1,0 +1,14 @@
+node_modules/
+dist/
+target/
+src-tauri/gen/
+test-results/
+playwright-report/
+*.log
+*.rivpart
+.env
+.env.*
+# Personal keys and exported FileZilla sites must never be committed.
+*.pem
+*.ppk
+sitemanager.xml
