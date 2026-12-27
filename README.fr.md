@@ -13,7 +13,7 @@
 <a href="#installer"><img src="https://img.shields.io/badge/syst%C3%A8mes-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20iOS-0b7791?style=flat-square&labelColor=0b2e3a" alt="Windows, macOS, Linux, Android, iOS"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-0b7791?style=flat-square&labelColor=0b2e3a" alt="Licence MIT"></a>
 
-<a href="#les-nouveautés-de-la-11">Nouveautés</a>&nbsp; · &nbsp;<a href="#fonctions">Fonctions</a>&nbsp; · &nbsp;<a href="#sur-votre-ps4-ou-ps5">Consoles</a>&nbsp; · &nbsp;<a href="#installer">Télécharger</a>&nbsp; · &nbsp;<a href="#bon-à-savoir">Bon à savoir</a>&nbsp; · &nbsp;<a href="#le-construire">Le construire</a>&nbsp; · &nbsp;<a href="#soutenir">Soutenir</a>
+<a href="#les-nouveautés-de-la-12">Nouveautés</a>&nbsp; · &nbsp;<a href="#fonctions">Fonctions</a>&nbsp; · &nbsp;<a href="#sur-votre-ps4-ou-ps5">Consoles</a>&nbsp; · &nbsp;<a href="#installer">Télécharger</a>&nbsp; · &nbsp;<a href="#bon-à-savoir">Bon à savoir</a>&nbsp; · &nbsp;<a href="#le-construire">Le construire</a>&nbsp; · &nbsp;<a href="#soutenir">Soutenir</a>
 
 <a href="README.md">English</a>&nbsp; · &nbsp;Français
 
@@ -23,52 +23,98 @@
 
 </div>
 
-## Les nouveautés de la 1.1
+## Les nouveautés de la 1.2
 
 <table>
 <tr>
 <td width="50%" valign="top">
 
-<img src="assets/icons/console.svg" width="30" alt="">
+<img src="assets/icons/changes.svg" width="30" alt="">
 
-**Pensé aussi pour les consoles**
+**Qu’est-ce qui a changé ?**
 
-Allez droit à vos sauvegardes, trophées, jeux ou homebrews. Les dossiers comme `CUSA90001` montrent le nom et la jaquette du jeu, et les comptes montrent leur nom.
+Retenez un dossier aujourd’hui. Plus tard, voyez ce qui y a été ajouté, modifié ou supprimé, sans rien télécharger.
 
 </td>
 <td width="50%" valign="top">
 
-<img src="assets/icons/hidden.svg" width="30" alt="">
+<img src="assets/icons/health.svg" width="30" alt="">
 
-**Tous les fichiers cachés au même endroit**
+**Un bilan de santé du serveur**
 
-Un bouton parcourt le serveur et liste tout ce qui est caché. Ce qu’une console omet dans ses listes apparaît avec _nom seul_.
+Vitesse, chiffrement, place libre, et ce qui ne devrait pas rester sur un site : mots de passe, copies de bases de données, dossier `.git`, fichiers que tout le monde peut modifier.
 
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 
-<img src="assets/icons/info.svg" width="30" alt="">
+<img src="assets/icons/phone.svg" width="30" alt="">
 
-**Propriétés**
+**Votre téléphone, avec un QR code**
 
-La vraie taille des dossiers, ce qu’ils contiennent, le chemin complet, le propriétaire et le SHA-256 d’un fichier, des deux côtés.
+Scannez-le pour recevoir un fichier, ou pour envoyer vos photos dans le dossier ouvert. Sans appli, sans câble, sans cloud.
 
 </td>
 <td width="50%" valign="top">
 
-<img src="assets/icons/find.svg" width="30" alt="">
+<img src="assets/icons/zip.svg" width="30" alt="">
 
-**Chercher des mots dans les fichiers**
+**Un seul ZIP au lieu de mille fichiers**
 
-La recherche regarde les noms, le texte des fichiers, ou seulement ce qui est caché.
+Récupérez un dossier en un seul fichier, ou ouvrez un ZIP sur le serveur, même quand le serveur ne sait pas le faire.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+<img src="assets/icons/history.svg" width="30" alt="">
+
+**Un historique qui s’annule**
+
+Renommé, déplacé, créé, supprimé : chaque action est notée, et <kbd>Ctrl</kbd> <kbd>Z</kbd> annule la dernière.
+
+</td>
+<td width="50%" valign="top">
+
+<img src="assets/icons/task.svg" width="30" alt="">
+
+**Des tâches en un clic**
+
+Deux dossiers deviennent un bouton sur l’accueil : envoyer ce qui est plus récent, ou garder une copie datée.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+<img src="assets/icons/question.svg" width="30" alt="">
+
+**C’est quoi, ce fichier ?**
+
+Les propriétés expliquent une soixantaine de fichiers et dossiers courants avec des mots simples, et disent s’ils peuvent partir.
+
+</td>
+<td width="50%" valign="top">
+
+<img src="assets/icons/update.svg" width="30" alt="">
+
+**Les mises à jour dans l’appli**
+
+Un clic montre les nouveautés, un autre les installe. Sans passer par GitHub.
 
 </td>
 </tr>
 </table>
 
-Aussi : le retour et l’avance comme dans un navigateur, les copies et les nouveaux fichiers sur votre ordinateur, des droits appliqués à tout le contenu d’un dossier, des serveurs enregistrés à dupliquer, et des favoris qui n’échouent plus. Le [journal des versions](CHANGELOG.md) donne la liste complète, en anglais.
+| La boîte à outils                              | Le bilan de santé                          |
+| ---------------------------------------------- | ------------------------------------------ |
+| ![Boîte à outils](docs/images/toolbox-fr.webp) | ![Bilan](docs/images/checkup-fr.webp)      |
+| **Avec un téléphone**                          | **La fenêtre de mise à jour**              |
+| ![Téléphone](docs/images/phonecode-fr.webp)    | ![Mise à jour](docs/images/update-fr.webp) |
+
+Aussi : les fichiers modifiés cette semaine, les doublons, un journal suivi en direct, des notes sur les fichiers, une alerte quand un dossier change, et les captures d’écran collées en fichiers. Le [journal des versions](CHANGELOG.fr.md) donne la liste complète.
 
 ## Fonctions
 
@@ -208,19 +254,19 @@ Lancez un serveur FTP sur votre propre console (GoldHEN en a un), choisissez **C
 
 ## Installer
 
-Prenez le fichier de votre système dans la [dernière version](https://github.com/Rival99900/RivFTPUltra/releases/latest). Pendant la fabrication d’une version, ses fichiers arrivent l’un après l’autre. Chaque nom commence par la version, comme `RivFTPUltra-1.1.0-Windows-Setup.exe`.
+Prenez le fichier de votre système dans la [dernière version](https://github.com/Rival99900/RivFTPUltra/releases/latest). L’application vous dit quand une nouvelle version est sortie, montre les nouveautés, et l’installe quand vous le demandez. Pendant la fabrication d’une version, ses fichiers arrivent l’un après l’autre. Chaque nom commence par la version, comme `RivFTPUltra-1.2.0-Windows-Setup.exe`.
 
-| Système                      | Fichier                              | Mises à jour                |
-| ---------------------------- | ------------------------------------ | --------------------------- |
-| Windows 10 et 11             | `…-Windows-Setup.exe`                | Toutes seules               |
-| Windows, portable            | `…-Windows-Portable.exe`             | L’application vous prévient |
-| Linux                        | `…-Linux.AppImage`                   | Toutes seules               |
-| Ubuntu, Debian, Mint         | `…-Ubuntu-Debian-Chromebook-x64.deb` | L’application vous prévient |
-| Chromebook, Intel ou AMD     | `…-Ubuntu-Debian-Chromebook-x64.deb` | L’application vous prévient |
-| Chromebook ARM, Raspberry Pi | `…-Chromebook-RaspberryPi-arm64.deb` | L’application vous prévient |
-| macOS 11 et plus récent      | `…-macOS.dmg` (Intel et Apple)       | Toutes seules               |
-| Android 8 et plus récent     | `…-Android.apk`                      | L’application vous prévient |
-| iPhone et iPad, iOS 15       | `…-iPhone-iPad.ipa`                  | Avec SideStore ou AltStore  |
+| Système                      | Fichier                              | Mises à jour       |
+| ---------------------------- | ------------------------------------ | ------------------ |
+| Windows 10 et 11             | `…-Windows-Setup.exe`                | Dans l’application |
+| Windows, portable            | `…-Windows-Portable.exe`             | Dans l’application |
+| Linux                        | `…-Linux.AppImage`                   | Dans l’application |
+| Ubuntu, Debian, Mint         | `…-Ubuntu-Debian-Chromebook-x64.deb` | Dans l’application |
+| Chromebook, Intel ou AMD     | `…-Ubuntu-Debian-Chromebook-x64.deb` | Dans l’application |
+| Chromebook ARM, Raspberry Pi | `…-Chromebook-RaspberryPi-arm64.deb` | Dans l’application |
+| macOS 11 et plus récent      | `…-macOS.dmg` (Intel et Apple)       | Dans l’application |
+| Android 8 et plus récent     | `…-Android.apk`                      | Dans l’application |
+| iPhone et iPad, iOS 15       | `…-iPhone-iPad.ipa`                  | Par votre magasin  |
 
 - **Windows** peut dire que l’éditeur est inconnu : choisissez _Informations complémentaires_, puis _Exécuter quand même_.
 - **macOS** bloque le premier démarrage, car l’application n’est pas signée par un compte Apple payant : ouvrez _Réglages Système_, _Confidentialité et sécurité_, puis _Ouvrir quand même_.
@@ -232,13 +278,24 @@ Prenez le fichier de votre système dans la [dernière version](https://github.c
 
 L’IPA n’a pas de signature Apple payante. SideStore, AltStore, Sideloadly et les outils du même genre la signent de nouveau avec votre propre compte Apple, à renouveler tous les 7 jours s’il est gratuit. SideStore et AltStore le font pour vous.
 
-Ajoutez cette source dans SideStore ou AltStore pour avoir l’application et ses mises à jour :
+Ouvrez cette page sur votre iPhone et touchez votre magasin : il ajoute la source, qui apporte l’application et ses mises à jour.
+
+<div align="center">
+
+<a href="https://altdirect.app/?url=https%3A%2F%2Fgithub.com%2FRival99900%2FRivFTPUltra%2Freleases%2Flatest%2Fdownload%2Faltstore-source.json&r=sidestore"><img src="https://img.shields.io/badge/Ajouter%20%C3%A0-SideStore-6854D9?style=for-the-badge&labelColor=0b2e3a" alt="Ajouter à SideStore"></a>
+<a href="https://altdirect.app/?url=https%3A%2F%2Fgithub.com%2FRival99900%2FRivFTPUltra%2Freleases%2Flatest%2Fdownload%2Faltstore-source.json&r=altstore"><img src="https://img.shields.io/badge/Ajouter%20%C3%A0-AltStore%20Classic-198754?style=for-the-badge&labelColor=0b2e3a" alt="Ajouter à AltStore Classic"></a>
+<a href="https://altdirect.app/?url=https%3A%2F%2Fgithub.com%2FRival99900%2FRivFTPUltra%2Freleases%2Flatest%2Fdownload%2Faltstore-source.json&r=feather"><img src="https://img.shields.io/badge/Ajouter%20%C3%A0-Feather-3478F6?style=for-the-badge&labelColor=0b2e3a" alt="Ajouter à Feather"></a>
+<a href="https://altdirect.app/?url=https%3A%2F%2Fgithub.com%2FRival99900%2FRivFTPUltra%2Freleases%2Flatest%2Fdownload%2Faltstore-source.json&r=livecontainer"><img src="https://img.shields.io/badge/Ajouter%20%C3%A0-LiveContainer-475569?style=for-the-badge&labelColor=0b2e3a" alt="Ajouter à LiveContainer"></a>
+
+</div>
+
+Si rien ne s’ouvre, copiez cette adresse et ajoutez-la à la main, dans _Sources_ :
 
 ```
 https://github.com/Rival99900/RivFTPUltra/releases/latest/download/altstore-source.json
 ```
 
-[Ajouter à SideStore](https://intradeus.github.io/http-protocol-redirector?r=sidestore://source?url=https://github.com/Rival99900/RivFTPUltra/releases/latest/download/altstore-source.json) ou [ajouter à AltStore](https://intradeus.github.io/http-protocol-redirector?r=altstore://source?url=https://github.com/Rival99900/RivFTPUltra/releases/latest/download/altstore-source.json). Avec Sideloadly, ouvrez le fichier `.ipa`.
+Pour installer le fichier sans source, téléchargez l’`.ipa` de la [dernière version](https://github.com/Rival99900/RivFTPUltra/releases/latest), puis ouvrez-la depuis SideStore, AltStore, Feather, LiveContainer ou Sideloadly. LiveContainer réclame « un fichier IPA » quand il reçoit l’adresse de la source dans cette fenêtre : la source va dans son onglet _Sources_.
 
 ## Bon à savoir
 
@@ -246,6 +303,8 @@ https://github.com/Rival99900/RivFTPUltra/releases/latest/download/altstore-sour
 - La corbeille d’un serveur est le dossier `.rivftp-trash`, à la racine de votre compte, ou sur chaque disque d’une console. Elle prend de la place tant que vous ne la videz pas.
 - Entre deux serveurs, les fichiers passent par votre ordinateur : c’est sa connexion qui fixe la vitesse.
 - Un élément marqué _nom seul_ est un élément que le serveur refuse de décrire. RivFTPUltra montre qu’il existe, mais ne peut pas vous donner des droits que le serveur n’a pas.
+- La page qu’un téléphone ouvre avec le QR code n’est pas chiffrée : elle reste sur votre réseau, son adresse ne se devine pas, et elle se ferme avec la fenêtre. Préférez votre propre Wi-Fi.
+- Une tâche en un clic ne supprime jamais rien, et ne part jamais toute seule : c’est vous qui appuyez.
 - Quand vous arrêtez un envoi, la partie déjà envoyée reste sur le serveur.
 - Les téléphones n’ont pas de trousseau utilisable par l’application : les mots de passe restent dans son dossier privé, que les autres applications ne peuvent pas ouvrir.
 - Sur téléphone, gardez l’application ouverte pendant un transfert. L’écran reste allumé tout seul.
@@ -255,18 +314,19 @@ https://github.com/Rival99900/RivFTPUltra/releases/latest/download/altstore-sour
 <details>
 <summary>Voir les raccourcis</summary>
 
-| Touches                                                                                  | Action                                              |
-| ---------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| <kbd>Ctrl</kbd> <kbd>K</kbd>                                                             | Trouver une action                                  |
-| <kbd>Ctrl</kbd> <kbd>T</kbd>, <kbd>Ctrl</kbd> <kbd>D</kbd>, <kbd>Ctrl</kbd> <kbd>W</kbd> | Nouvelle page, la dupliquer, la fermer              |
-| <kbd>Ctrl</kbd> <kbd>Tab</kbd>, <kbd>Ctrl</kbd> <kbd>1</kbd> à <kbd>9</kbd>              | Aller à une autre page                              |
-| <kbd>Ctrl</kbd> <kbd>Entrée</kbd>                                                        | Envoyer ou récupérer la sélection                   |
-| <kbd>Ctrl</kbd> <kbd>C</kbd>, <kbd>X</kbd>, <kbd>V</kbd>                                 | Copier, couper, coller, même entre deux pages       |
-| <kbd>Entrée</kbd>, <kbd>Retour arrière</kbd>, <kbd>Ctrl</kbd> <kbd>L</kbd>               | Ouvrir, remonter, aller à un dossier                |
-| <kbd>Alt</kbd> <kbd>←</kbd>, <kbd>→</kbd>, <kbd>↑</kbd>                                  | Dossier précédent, suivant, parent                  |
-| <kbd>Espace</kbd>, <kbd>Alt</kbd> <kbd>Entrée</kbd>                                      | Regarder un fichier, propriétés                     |
-| <kbd>F2</kbd>, <kbd>Suppr</kbd>, <kbd>Maj</kbd> <kbd>Suppr</kbd>                         | Renommer, supprimer, supprimer définitivement       |
-| <kbd>Ctrl</kbd> <kbd>H</kbd>, <kbd>F5</kbd>                                              | Afficher ou masquer les fichiers cachés, actualiser |
+| Touches                                                                                  | Action                                                                 |
+| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| <kbd>Ctrl</kbd> <kbd>K</kbd>                                                             | Trouver une action                                                     |
+| <kbd>Ctrl</kbd> <kbd>T</kbd>, <kbd>Ctrl</kbd> <kbd>D</kbd>, <kbd>Ctrl</kbd> <kbd>W</kbd> | Nouvelle page, la dupliquer, la fermer                                 |
+| <kbd>Ctrl</kbd> <kbd>Tab</kbd>, <kbd>Ctrl</kbd> <kbd>1</kbd> à <kbd>9</kbd>              | Aller à une autre page                                                 |
+| <kbd>Ctrl</kbd> <kbd>Entrée</kbd>                                                        | Envoyer ou récupérer la sélection                                      |
+| <kbd>Ctrl</kbd> <kbd>C</kbd>, <kbd>X</kbd>, <kbd>V</kbd>                                 | Copier, couper, coller, entre deux pages et depuis d’autres programmes |
+| <kbd>Entrée</kbd>, <kbd>Retour arrière</kbd>, <kbd>Ctrl</kbd> <kbd>L</kbd>               | Ouvrir, remonter, aller à un dossier                                   |
+| <kbd>Alt</kbd> <kbd>←</kbd>, <kbd>→</kbd>, <kbd>↑</kbd>                                  | Dossier précédent, suivant, parent                                     |
+| <kbd>Espace</kbd>, <kbd>Alt</kbd> <kbd>Entrée</kbd>                                      | Regarder un fichier, propriétés                                        |
+| <kbd>F2</kbd>, <kbd>Suppr</kbd>, <kbd>Maj</kbd> <kbd>Suppr</kbd>                         | Renommer, supprimer, supprimer définitivement                          |
+| <kbd>Ctrl</kbd> <kbd>Z</kbd>                                                             | Annuler la dernière action de ce côté                                  |
+| <kbd>Ctrl</kbd> <kbd>H</kbd>, <kbd>F5</kbd>                                              | Afficher ou masquer les fichiers cachés, actualiser                    |
 
 Sur un Mac, <kbd>⌘</kbd> prend la place de <kbd>Ctrl</kbd>.
 
@@ -309,7 +369,7 @@ Le laboratoire lance vsftpd (avec et sans chiffrement), ProFTPD, Pure-FTPd, Open
 <details>
 <summary>Comment une version est publiée</summary>
 
-Poussez un tag comme `v1.1.0`. Le premier système prêt crée la version, et les autres y ajoutent leurs fichiers dès qu’ils ont fini. Quand GitHub n’a pas de Mac à prêter, les tâches qui attendent sont redemandées, jusqu’à 50 fois. Le [workflow Release](.github/workflows/release.yml) demande quatre secrets :
+Poussez un tag comme `v1.2.0`. Le premier système prêt crée la version, et les autres y ajoutent leurs fichiers dès qu’ils ont fini. Quand GitHub n’a pas de Mac à prêter, les tâches qui attendent sont redemandées, jusqu’à 50 fois. Le [workflow Release](.github/workflows/release.yml) demande quatre secrets :
 
 | Secret                               | Contenu                           |
 | ------------------------------------ | --------------------------------- |

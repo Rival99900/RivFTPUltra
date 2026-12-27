@@ -13,7 +13,7 @@
 <a href="#install"><img src="https://img.shields.io/badge/systems-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20iOS-0b7791?style=flat-square&labelColor=0b2e3a" alt="Windows, macOS, Linux, Android, iOS"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0b7791?style=flat-square&labelColor=0b2e3a" alt="License MIT"></a>
 
-<a href="#whats-new-in-11">What's new</a>&nbsp; · &nbsp;<a href="#features">Features</a>&nbsp; · &nbsp;<a href="#on-your-ps4-or-ps5">Consoles</a>&nbsp; · &nbsp;<a href="#install">Download</a>&nbsp; · &nbsp;<a href="#good-to-know">Good to know</a>&nbsp; · &nbsp;<a href="#build-it">Build it</a>&nbsp; · &nbsp;<a href="#support">Support</a>
+<a href="#whats-new-in-12">What's new</a>&nbsp; · &nbsp;<a href="#features">Features</a>&nbsp; · &nbsp;<a href="#on-your-ps4-or-ps5">Consoles</a>&nbsp; · &nbsp;<a href="#install">Download</a>&nbsp; · &nbsp;<a href="#good-to-know">Good to know</a>&nbsp; · &nbsp;<a href="#build-it">Build it</a>&nbsp; · &nbsp;<a href="#support">Support</a>
 
 English&nbsp; · &nbsp;<a href="README.fr.md">Français</a>
 
@@ -23,52 +23,98 @@ English&nbsp; · &nbsp;<a href="README.fr.md">Français</a>
 
 </div>
 
-## What's new in 1.1
+## What's new in 1.2
 
 <table>
 <tr>
 <td width="50%" valign="top">
 
-<img src="assets/icons/console.svg" width="30" alt="">
+<img src="assets/icons/changes.svg" width="30" alt="">
 
-**Made for consoles too**
+**What changed?**
 
-Go straight to your saves, trophies, games or homebrew. Folders such as `CUSA90001` show the name and the cover of the game, and accounts show their name.
+Remember a folder today. Later, see what was added, changed or deleted in it, without downloading anything.
 
 </td>
 <td width="50%" valign="top">
 
-<img src="assets/icons/hidden.svg" width="30" alt="">
+<img src="assets/icons/health.svg" width="30" alt="">
 
-**Every hidden file, in one place**
+**A check-up of the server**
 
-One button looks through the server and lists all that is hidden. What a console leaves out of its lists shows up as _name only_.
+Speed, encryption, free space, and what should not stay on a website: passwords, copies of databases, a `.git` folder, files that anyone can change.
 
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 
-<img src="assets/icons/info.svg" width="30" alt="">
+<img src="assets/icons/phone.svg" width="30" alt="">
 
-**Properties**
+**Your phone, with a QR code**
 
-The real size of folders, what they contain, the full path, the owner and the SHA-256 of a file, on both sides.
+Scan it to receive a file, or to send your photos to the open folder. No app, no cable, no cloud.
 
 </td>
 <td width="50%" valign="top">
 
-<img src="assets/icons/find.svg" width="30" alt="">
+<img src="assets/icons/zip.svg" width="30" alt="">
 
-**Find words inside the files**
+**One ZIP instead of a thousand files**
 
-The search looks at the names, at the text of the files, or only at hidden items.
+Get a folder as a single file, or open a ZIP on the server, even when the server cannot do it.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+<img src="assets/icons/history.svg" width="30" alt="">
+
+**A history that can be undone**
+
+Renamed, moved, created, deleted: each action is listed, and <kbd>Ctrl</kbd> <kbd>Z</kbd> takes back the last one.
+
+</td>
+<td width="50%" valign="top">
+
+<img src="assets/icons/task.svg" width="30" alt="">
+
+**One-click tasks**
+
+Two folders become a button on the home page: send what is newer, or save a dated copy.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+<img src="assets/icons/question.svg" width="30" alt="">
+
+**What is this file?**
+
+Properties explain about sixty usual files and folders in plain words, and tell whether they can go.
+
+</td>
+<td width="50%" valign="top">
+
+<img src="assets/icons/update.svg" width="30" alt="">
+
+**Updates inside the app**
+
+A click shows what is new, another one installs it. No visit to GitHub.
 
 </td>
 </tr>
 </table>
 
-Also new: back and forward like in a browser, copies and new files on your computer, rights applied to all that a folder contains, saved servers that can be duplicated, and favorites that no longer fail. The [changelog](CHANGELOG.md) has the full list.
+| The toolbox                             | The check-up                             |
+| --------------------------------------- | ---------------------------------------- |
+| ![Toolbox](docs/images/toolbox-en.webp) | ![Check-up](docs/images/checkup-en.webp) |
+| **With a phone**                        | **The update window**                    |
+| ![Phone](docs/images/phonecode-en.webp) | ![Update](docs/images/update-en.webp)    |
+
+Also new: files that changed this week, duplicates, a journal followed live, notes on files, a warning when a folder changes, and screenshots pasted as files. The [changelog](CHANGELOG.md) has the full list.
 
 ## Features
 
@@ -208,19 +254,19 @@ Start an FTP server on your own console (GoldHEN has one), choose **Console** in
 
 ## Install
 
-Get the file for your system from the [latest release](https://github.com/Rival99900/RivFTPUltra/releases/latest). While a release is being built, its files appear one after the other. Each name starts with the version, such as `RivFTPUltra-1.1.0-Windows-Setup.exe`.
+Get the file for your system from the [latest release](https://github.com/Rival99900/RivFTPUltra/releases/latest). The app says when a new version is out, shows what is new, and installs it when you ask. While a release is being built, its files appear one after the other. Each name starts with the version, such as `RivFTPUltra-1.2.0-Windows-Setup.exe`.
 
-| System                       | File                                 | Updates                    |
-| ---------------------------- | ------------------------------------ | -------------------------- |
-| Windows 10 and 11            | `…-Windows-Setup.exe`                | By themselves              |
-| Windows, portable            | `…-Windows-Portable.exe`             | The app tells you          |
-| Linux                        | `…-Linux.AppImage`                   | By themselves              |
-| Ubuntu, Debian, Mint         | `…-Ubuntu-Debian-Chromebook-x64.deb` | The app tells you          |
-| Chromebook, Intel or AMD     | `…-Ubuntu-Debian-Chromebook-x64.deb` | The app tells you          |
-| Chromebook ARM, Raspberry Pi | `…-Chromebook-RaspberryPi-arm64.deb` | The app tells you          |
-| macOS 11 and later           | `…-macOS.dmg` (Intel and Apple)      | By themselves              |
-| Android 8 and later          | `…-Android.apk`                      | The app tells you          |
-| iPhone and iPad, iOS 15      | `…-iPhone-iPad.ipa`                  | With SideStore or AltStore |
+| System                       | File                                 | Updates            |
+| ---------------------------- | ------------------------------------ | ------------------ |
+| Windows 10 and 11            | `…-Windows-Setup.exe`                | In the app         |
+| Windows, portable            | `…-Windows-Portable.exe`             | In the app         |
+| Linux                        | `…-Linux.AppImage`                   | In the app         |
+| Ubuntu, Debian, Mint         | `…-Ubuntu-Debian-Chromebook-x64.deb` | In the app         |
+| Chromebook, Intel or AMD     | `…-Ubuntu-Debian-Chromebook-x64.deb` | In the app         |
+| Chromebook ARM, Raspberry Pi | `…-Chromebook-RaspberryPi-arm64.deb` | In the app         |
+| macOS 11 and later           | `…-macOS.dmg` (Intel and Apple)      | In the app         |
+| Android 8 and later          | `…-Android.apk`                      | In the app         |
+| iPhone and iPad, iOS 15      | `…-iPhone-iPad.ipa`                  | Through your store |
 
 - **Windows** may say that the publisher is unknown: choose _More info_, then _Run anyway_.
 - **macOS** blocks the first start, because the app is not signed by a paid Apple account: open _System Settings_, _Privacy & Security_, then _Open Anyway_.
@@ -232,13 +278,24 @@ Get the file for your system from the [latest release](https://github.com/Rival9
 
 The IPA has no paid Apple signature. SideStore, AltStore, Sideloadly and similar tools sign it again with your own Apple account, which must be renewed every 7 days if it is free. SideStore and AltStore do it for you.
 
-Add this source to SideStore or AltStore to get the app and its updates:
+Open this page on your iPhone and touch your store: it adds the source, which brings the app and its updates.
+
+<div align="center">
+
+<a href="https://altdirect.app/?url=https%3A%2F%2Fgithub.com%2FRival99900%2FRivFTPUltra%2Freleases%2Flatest%2Fdownload%2Faltstore-source.json&r=sidestore"><img src="https://img.shields.io/badge/Add%20to-SideStore-6854D9?style=for-the-badge&labelColor=0b2e3a" alt="Add to SideStore"></a>
+<a href="https://altdirect.app/?url=https%3A%2F%2Fgithub.com%2FRival99900%2FRivFTPUltra%2Freleases%2Flatest%2Fdownload%2Faltstore-source.json&r=altstore"><img src="https://img.shields.io/badge/Add%20to-AltStore%20Classic-198754?style=for-the-badge&labelColor=0b2e3a" alt="Add to AltStore Classic"></a>
+<a href="https://altdirect.app/?url=https%3A%2F%2Fgithub.com%2FRival99900%2FRivFTPUltra%2Freleases%2Flatest%2Fdownload%2Faltstore-source.json&r=feather"><img src="https://img.shields.io/badge/Add%20to-Feather-3478F6?style=for-the-badge&labelColor=0b2e3a" alt="Add to Feather"></a>
+<a href="https://altdirect.app/?url=https%3A%2F%2Fgithub.com%2FRival99900%2FRivFTPUltra%2Freleases%2Flatest%2Fdownload%2Faltstore-source.json&r=livecontainer"><img src="https://img.shields.io/badge/Add%20to-LiveContainer-475569?style=for-the-badge&labelColor=0b2e3a" alt="Add to LiveContainer"></a>
+
+</div>
+
+If nothing opens, copy this address and add it by hand, in _Sources_:
 
 ```
 https://github.com/Rival99900/RivFTPUltra/releases/latest/download/altstore-source.json
 ```
 
-[Add to SideStore](https://intradeus.github.io/http-protocol-redirector?r=sidestore://source?url=https://github.com/Rival99900/RivFTPUltra/releases/latest/download/altstore-source.json) or [add to AltStore](https://intradeus.github.io/http-protocol-redirector?r=altstore://source?url=https://github.com/Rival99900/RivFTPUltra/releases/latest/download/altstore-source.json). With Sideloadly, open the `.ipa` file.
+To install the file without a source, download the `.ipa` from the [latest release](https://github.com/Rival99900/RivFTPUltra/releases/latest), then open it from SideStore, AltStore, Feather, LiveContainer or Sideloadly. LiveContainer asks for "an IPA file" when it receives the address of the source in that window: the source goes in its _Sources_ tab.
 
 ## Good to know
 
@@ -246,6 +303,8 @@ https://github.com/Rival99900/RivFTPUltra/releases/latest/download/altstore-sour
 - The bin of a server is the folder `.rivftp-trash` in the home of your account, or on each disk of a console. It takes up space until you empty it.
 - Between two servers, the files go through your computer, so its connection sets the speed.
 - An item marked _name only_ is one that the server refuses to describe. RivFTPUltra shows that it exists, but it cannot give you rights that the server does not have.
+- The page that a phone opens with the QR code is not encrypted: it stays on your network, its address cannot be guessed, and it closes with the window. Prefer your own Wi-Fi.
+- A one-click task never deletes anything, and never runs on its own: you press the button.
 - When you stop an upload, the part already sent stays on the server.
 - Phones have no keychain that the app can use: passwords stay in its private folder, which other apps cannot open.
 - On phones, keep the app open during a transfer. The screen stays on by itself.
@@ -255,18 +314,19 @@ https://github.com/Rival99900/RivFTPUltra/releases/latest/download/altstore-sour
 <details>
 <summary>Show the shortcuts</summary>
 
-| Keys                                                                                     | Action                             |
-| ---------------------------------------------------------------------------------------- | ---------------------------------- |
-| <kbd>Ctrl</kbd> <kbd>K</kbd>                                                             | Find an action                     |
-| <kbd>Ctrl</kbd> <kbd>T</kbd>, <kbd>Ctrl</kbd> <kbd>D</kbd>, <kbd>Ctrl</kbd> <kbd>W</kbd> | New page, duplicate it, close it   |
-| <kbd>Ctrl</kbd> <kbd>Tab</kbd>, <kbd>Ctrl</kbd> <kbd>1</kbd> to <kbd>9</kbd>             | Go to another page                 |
-| <kbd>Ctrl</kbd> <kbd>Enter</kbd>                                                         | Send or get the selection          |
-| <kbd>Ctrl</kbd> <kbd>C</kbd>, <kbd>X</kbd>, <kbd>V</kbd>                                 | Copy, cut, paste, across pages too |
-| <kbd>Enter</kbd>, <kbd>Backspace</kbd>, <kbd>Ctrl</kbd> <kbd>L</kbd>                     | Open, go up, go to a folder        |
-| <kbd>Alt</kbd> <kbd>←</kbd>, <kbd>→</kbd>, <kbd>↑</kbd>                                  | Previous folder, next one, parent  |
-| <kbd>Space</kbd>, <kbd>Alt</kbd> <kbd>Enter</kbd>                                        | Look at a file, properties         |
-| <kbd>F2</kbd>, <kbd>Delete</kbd>, <kbd>Shift</kbd> <kbd>Delete</kbd>                     | Rename, delete, delete for good    |
-| <kbd>Ctrl</kbd> <kbd>H</kbd>, <kbd>F5</kbd>                                              | Show or hide hidden files, refresh |
+| Keys                                                                                     | Action                                                 |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| <kbd>Ctrl</kbd> <kbd>K</kbd>                                                             | Find an action                                         |
+| <kbd>Ctrl</kbd> <kbd>T</kbd>, <kbd>Ctrl</kbd> <kbd>D</kbd>, <kbd>Ctrl</kbd> <kbd>W</kbd> | New page, duplicate it, close it                       |
+| <kbd>Ctrl</kbd> <kbd>Tab</kbd>, <kbd>Ctrl</kbd> <kbd>1</kbd> to <kbd>9</kbd>             | Go to another page                                     |
+| <kbd>Ctrl</kbd> <kbd>Enter</kbd>                                                         | Send or get the selection                              |
+| <kbd>Ctrl</kbd> <kbd>C</kbd>, <kbd>X</kbd>, <kbd>V</kbd>                                 | Copy, cut, paste, across pages and from other programs |
+| <kbd>Enter</kbd>, <kbd>Backspace</kbd>, <kbd>Ctrl</kbd> <kbd>L</kbd>                     | Open, go up, go to a folder                            |
+| <kbd>Alt</kbd> <kbd>←</kbd>, <kbd>→</kbd>, <kbd>↑</kbd>                                  | Previous folder, next one, parent                      |
+| <kbd>Space</kbd>, <kbd>Alt</kbd> <kbd>Enter</kbd>                                        | Look at a file, properties                             |
+| <kbd>F2</kbd>, <kbd>Delete</kbd>, <kbd>Shift</kbd> <kbd>Delete</kbd>                     | Rename, delete, delete for good                        |
+| <kbd>Ctrl</kbd> <kbd>Z</kbd>                                                             | Undo the last action on this side                      |
+| <kbd>Ctrl</kbd> <kbd>H</kbd>, <kbd>F5</kbd>                                              | Show or hide hidden files, refresh                     |
 
 On a Mac, <kbd>⌘</kbd> takes the place of <kbd>Ctrl</kbd>.
 
@@ -309,7 +369,7 @@ The lab runs vsftpd (with and without encryption), ProFTPD, Pure-FTPd, OpenSSH a
 <details>
 <summary>How a version is published</summary>
 
-Push a tag such as `v1.1.0`. The first system that is ready creates the release, and the others add their files when they are done. When GitHub has no Mac to give, the jobs that wait are asked again, up to 50 times. The [Release workflow](.github/workflows/release.yml) needs four secrets:
+Push a tag such as `v1.2.0`. The first system that is ready creates the release, and the others add their files when they are done. When GitHub has no Mac to give, the jobs that wait are asked again, up to 50 times. The [Release workflow](.github/workflows/release.yml) needs four secrets:
 
 | Secret                               | Content                        |
 | ------------------------------------ | ------------------------------ |
