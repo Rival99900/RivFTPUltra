@@ -1,0 +1,455 @@
+/* The toolbox and its windows. */
+.spots.tools {
+  .spot {
+    align-items: stretch;
+    padding: 0;
+
+    &:has(:disabled):hover {
+      background: var(--bank-2);
+    }
+
+    > button {
+      align-items: flex-start;
+      padding: 13px 14px;
+
+      &:disabled {
+        opacity: 0.45;
+      }
+
+      &[aria-pressed='true'] {
+        box-shadow: inset 0 0 0 2px var(--water);
+      }
+    }
+
+    small {
+      margin-top: 2px;
+      line-height: 1.35;
+    }
+  }
+}
+
+.modal section > h3 > small {
+  margin-left: 9px;
+  color: var(--ink-2);
+  font: 450 13px var(--text);
+}
+
+.modal section > h3:has(> .cut) {
+  display: flex;
+  align-items: baseline;
+}
+
+/* A button that names a folder never pushes the words beside it out. */
+.line.wrap > .main {
+  max-width: 55%;
+}
+
+/* `64 %` stays in one piece. */
+.line > progress + span {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.working {
+  display: grid;
+  gap: 6px;
+}
+
+.verdict {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 600;
+
+  &.good .icon {
+    color: var(--good);
+  }
+}
+
+.cards {
+  flex: none;
+  max-height: 38%;
+  overflow: auto;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 7px 0 7px 10px;
+    border-top: 1px solid var(--line);
+
+    &[aria-current='true'] {
+      background: var(--bank-2);
+      border-radius: 8px;
+    }
+
+    > .icon {
+      color: var(--water);
+    }
+
+    small {
+      color: var(--ink-2);
+    }
+  }
+}
+
+.change {
+  &.added {
+    color: var(--good);
+  }
+
+  &.changed {
+    color: var(--water);
+  }
+
+  &.gone {
+    color: var(--bad);
+  }
+}
+
+.result.still {
+  color: var(--ink-2);
+
+  &:hover {
+    background: none;
+  }
+}
+
+.results .result > :last-child {
+  white-space: nowrap;
+}
+
+.results:not(.dates):has(.change) .result {
+  grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1fr) minmax(80px, auto);
+}
+
+.results.dates .result {
+  grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1fr) 130px;
+}
+
+/* The check-up: what deserves a look comes first. */
+.checks {
+  > li {
+    display: flex;
+    gap: 12px;
+    padding: 11px 0;
+    border-top: 1px solid var(--line);
+
+    > .icon {
+      margin-top: 1px;
+      color: var(--good);
+    }
+
+    &.warn > .icon {
+      color: var(--lantern);
+    }
+
+    > div {
+      display: grid;
+      justify-items: start;
+      gap: 4px;
+      flex: 1;
+      min-width: 0;
+    }
+  }
+
+  details {
+    width: 100%;
+  }
+
+  .soft {
+    margin-top: 4px;
+  }
+}
+
+.twins {
+  padding-bottom: 8px;
+
+  .check {
+    height: 32px;
+    padding: 0 6px;
+
+    .cut {
+      flex: 1;
+    }
+
+    small {
+      flex: none;
+      color: var(--ink-2);
+    }
+  }
+}
+
+/* A phone reads the code, a person reads the address. */
+.phone {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 22px;
+  align-items: center;
+
+  > div:last-child {
+    display: grid;
+    gap: 12px;
+  }
+
+  code {
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--bank-2);
+  }
+
+  .with-button .round {
+    margin: 1px 0 0;
+  }
+}
+
+.qr {
+  display: grid;
+  place-items: center;
+  width: 220px;
+  height: 220px;
+  padding: 0;
+  border-radius: 14px;
+
+  &:is(div) {
+    padding: 20px;
+    background: var(--bank-2);
+  }
+}
+
+.phone-news {
+  display: grid;
+  gap: 6px;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-weight: 600;
+  }
+
+  span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .icon {
+    color: var(--good);
+  }
+
+  .failed .icon {
+    color: var(--bad);
+  }
+}
+
+.follow {
+  flex: 1;
+  min-height: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--deep);
+  color: var(--deep-ink);
+  overflow: auto;
+  user-select: text;
+  font:
+    12.5px/1.55 ui-monospace,
+    'Cascadia Mono',
+    Consolas,
+    monospace;
+
+  div {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    content-visibility: auto;
+    contain-intrinsic-height: auto 19px;
+  }
+
+  .hint {
+    color: var(--deep-ink-2);
+  }
+}
+
+/* From one folder to the other. */
+.route {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+
+  code {
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: var(--bank-2);
+    min-width: 0;
+  }
+}
+
+fieldset > .choices {
+  width: fit-content;
+}
+
+fieldset .check {
+  align-items: flex-start;
+  padding: 5px 0;
+
+  small {
+    display: block;
+  }
+}
+
+input[type='radio'] {
+  width: 17px;
+  height: 17px;
+  margin: 2px 0 0;
+  padding: 0;
+  flex: none;
+  accent-color: var(--water);
+}
+
+/* What a file is for, in plain words. */
+.about {
+  display: flex;
+  gap: 13px;
+  padding: 13px 15px;
+  border-radius: 12px;
+  background: var(--water-soft);
+
+  .icon {
+    color: var(--water);
+  }
+
+  strong {
+    display: block;
+    margin-top: 5px;
+  }
+
+  &.keep strong {
+    color: var(--water);
+  }
+
+  &.care strong {
+    color: var(--lantern);
+  }
+
+  &.free strong {
+    color: var(--good);
+  }
+}
+
+.deed {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 34px;
+  padding: 2px 0 2px 4px;
+  border-top: 1px solid var(--line);
+
+  time,
+  small {
+    flex: none;
+    color: var(--ink-2);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  time {
+    width: 106px;
+  }
+
+  > span {
+    flex: 1;
+  }
+
+  small.cut {
+    flex: 0 1 auto;
+    max-width: 30%;
+  }
+
+  .soft {
+    min-height: 26px;
+    padding: 0 11px;
+    color: var(--water);
+  }
+
+  &.undone > span {
+    text-decoration: line-through;
+    color: var(--ink-2);
+  }
+}
+
+.tasks {
+  li {
+    gap: 12px;
+    padding: 9px 0 9px 6px;
+  }
+
+  small {
+    color: var(--ink-2);
+  }
+
+  .main {
+    min-height: 32px;
+  }
+}
+
+@media (max-width: 720px) {
+  .line.wrap > .where {
+    flex-basis: 100%;
+  }
+
+  .line.wrap > .main {
+    max-width: 100%;
+  }
+
+  .phone {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+  }
+
+  .deed {
+    padding: 6px 0;
+
+    time {
+      width: auto;
+    }
+
+    > span {
+      white-space: normal;
+    }
+
+    small.cut {
+      display: none;
+    }
+  }
+
+  .results.dates .result,
+  .results:not(.dates):has(.change) .result {
+    grid-template: auto auto / 20px minmax(0, 1fr) auto;
+  }
+
+  .twins .check {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 6px;
+
+    .cut {
+      flex: 1 1 calc(100% - 40px);
+    }
+
+    small {
+      margin-left: 26px;
+    }
+  }
+
+  .cards li {
+    flex-wrap: wrap;
+
+    .server-text {
+      flex: 1 1 calc(100% - 60px);
+    }
+  }
+
+  .route {
+    display: grid;
+    justify-items: start;
+  }
+}

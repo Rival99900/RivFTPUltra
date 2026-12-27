@@ -99,7 +99,7 @@ button {
   }
 }
 
-input:not([type='checkbox']),
+input:not([type='checkbox'], [type='radio']),
 select {
   width: 100%;
   min-width: 0;

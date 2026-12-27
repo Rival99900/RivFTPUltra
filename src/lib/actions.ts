@@ -10,9 +10,13 @@ import {
   isVital,
   joinPath,
   parentPath,
+  stamp,
   titleId,
   webLink,
 } from './format';
+import { alarmSaw } from './alarm';
+import { record, rightsBefore, undo } from './history';
+import { notesFollow } from './notes';
 import { callForAttention } from './taskbar';
 import {
   bankOf,
@@ -30,7 +34,19 @@ import {
   type Target,
   type Toast,
 } from './store';
-import type { EngineError, Entry, Job, LogLine, Place, Profile, Session, Side, Space } from './types';
+import type {
+  Deed,
+  EngineError,
+  Entry,
+  Job,
+  LogLine,
+  Place,
+  Profile,
+  SavedTask,
+  Session,
+  Side,
+  Space,
+} from './types';
 
 export const say = (key: Key, values?: Record<string, string | number>) =>
   translate(get().settings.lang, key, values);
@@ -93,14 +109,30 @@ export async function start(): Promise<void> {
     if (name === 'transfers') receiveJobs(data as Job[]);
     if (name === 'update')
       set((state) => ({ update: state.update && { ...state.update, percent: data as number } }));
+    if (name === 'share') shareListeners.get((data as ShareNews).id)?.(data as ShareNews);
     if (name === 'trouble') complain(data);
     if (name === 'sentBack') sentBack(data as SentBack);
     if (name === 'task') taskListeners.get((data as { task: string }).task)?.(data as Progress);
   });
-  const info = await call<Start>('app.start');
+  const memo = <T>(name: string, empty: T) =>
+    call<T | null>('memo.load', { name }).then(
+      (value) => value ?? empty,
+      () => empty,
+    );
+  const [info, journal, notes, tasks] = await Promise.all([
+    call<Start>('app.start'),
+    memo<Deed[]>('journal', []),
+    memo<Record<string, Record<string, string>>>('notes', {}),
+    memo<SavedTask[]>('tasks', []),
+  ]);
+  // Before 1.2.0, the app did not keep the version it had shown.
+  const seen = info.settings?.seen ?? (Object.keys(info.settings ?? {}).length > 0 ? '1.1.0' : '');
   set((state) => ({
     ready: true,
-    settings: { ...state.settings, ...info.settings },
+    journal,
+    notes,
+    tasks,
+    settings: { ...state.settings, ...info.settings, seen },
     profiles: info.profiles,
     places: info.places,
     home: info.home,
@@ -113,6 +145,8 @@ export async function start(): Promise<void> {
     platform: info.platform,
     jobs: Object.fromEntries(info.transfers.map((job) => [job.id, job])),
   }));
+  // Finished before the window was reloaded: the history has them already.
+  info.transfers.filter((job) => job.state === 'done').forEach((job) => told.add(job.id));
   // The window was reloaded while servers were connected.
   info.sessions.forEach((session) => addTab(session));
   if (info.sessions.length === 0) void reopenPages();
@@ -221,6 +255,8 @@ interface ConnectOptions {
   at?: { local: string; remote: string };
   /** Reports the problem instead of asking a question. */
   quiet?: boolean;
+  /** What to do once connected, even after a question. */
+  then?: (tab: string) => void;
 }
 
 /** Connects, and asks the questions that come up on the way. True once connected. */
@@ -236,6 +272,7 @@ export async function connect(profile: Profile, options: ConnectOptions = {}): P
       allowPlain,
     });
     addTab(opened, options);
+    options.then?.(opened.id);
     set((state) => ({
       profiles: state.profiles.map((item) =>
         item.id === profile.id ? { ...item, lastUsed: Math.floor(Date.now() / 1000) } : item,
@@ -296,6 +333,7 @@ function addTab(session: Session, { across, at }: ConnectOptions = {}): void {
     remote: newPane(first || session.home, settings.hiddenRemote),
     across: null,
     live: null,
+    alarm: null,
   };
   set((state) => ({ tabs: [...state.tabs, tab], active: session.id, side: 'remote' }));
   if (across && findTab(across)) {
@@ -386,6 +424,7 @@ export async function load(tab: string, side: Side, path = findTab(tab)?.[side].
       error: null,
       selected: new Set([...before.selected].filter((name) => known.has(name))),
     });
+    if (side === 'remote') alarmSaw(tab, path, entries);
     void measure(tab, side, path);
     if (side === 'remote') void nameGames(tab, path, entries);
   } catch (problem) {
@@ -558,10 +597,17 @@ export function create(tab: string, side: Side, what: 'folder' | 'file'): void {
         const path = joinPath(side, pane.path, name);
         if (side === 'local') await call(what === 'folder' ? 'local.mkdir' : 'local.create', { path });
         else await call(what === 'folder' ? 'remote.mkdir' : 'remote.create', { session: tab, path });
+        recordMade(tab, side, 'created', [path]);
         await load(tab, side);
         patchPane(tab, side, { selected: new Set([name]), focus: name });
       }),
   });
+}
+
+/** What was made can go to the bin, except on a phone, which has none. */
+function recordMade(tab: string, side: Side, what: 'created' | 'copied' | 'unpacked', paths: string[]): void {
+  const undo = side === 'local' && get().mobile ? null : ({ do: 'bin', paths } as const);
+  record(tab, side, what, { name: baseName(paths[0]), count: paths.length }, undo);
 }
 
 export function rename(target: Target): void {
@@ -600,15 +646,22 @@ export function careful(items: Target[], run: () => void): void {
 export const move = (items: Target[], side: Side, folder: string, name?: string) =>
   attempt(async () => {
     const tab = items[0].tab;
+    const moves: { from: string; to: string }[] = [];
     try {
       for (const item of items) {
         const to = joinPath(side, folder, name ?? item.entry.name);
         if (side === 'local') await call('local.rename', { from: item.path, to });
         else await call('remote.rename', { session: tab, from: item.path, to });
+        moves.push({ from: item.path, to });
       }
       if (name) patchPane(tab, side, { selected: new Set([name]), focus: name });
       else toast('good', say('moved'));
     } finally {
+      if (moves.length > 0) {
+        const values = { name: items[0].entry.name, count: moves.length, to: name ?? folder };
+        record(tab, side, name ? 'renamed' : 'moved', values, { do: 'move', moves });
+        notesFollow(tab, side, moves);
+      }
       await load(tab, side);
     }
   });
@@ -632,6 +685,7 @@ export function remove(items: Target[], forGood = false): void {
       done: () =>
         void attempt(async () => {
           await call('local.delete', { paths: items.map((item) => item.path) });
+          record(tab, side, mobile ? 'erased' : 'binned', values);
           await load(tab, side);
         }),
     });
@@ -665,22 +719,15 @@ async function putInTrash(items: Target[]): Promise<void> {
   const { tab } = items[0];
   try {
     const moved = await call<unknown[]>('trash.put', { session: tab, paths: items.map((item) => item.path) });
-    const undo = () =>
-      void attempt(async () => {
-        try {
-          await call('trash.restore', { session: tab, items: moved });
-          toast('good', say('restored'));
-        } finally {
-          await load(tab, 'remote');
-        }
-      });
     const { name } = items[0].entry;
+    const values = { name, count: items.length };
+    const deed = record(tab, 'remote', 'binned', values, { do: 'restore', items: moved });
     toast(
       'good',
       items.length === 1 ? say('binnedOne', { name }) : say('binned', { count: items.length }),
       undefined,
       undefined,
-      { label: say('undo'), run: undo },
+      { label: say('undo'), run: () => void undo(deed), deed },
     );
   } catch (problem) {
     if (asEngineError(problem).code !== 'no_trash') return complain(problem);
@@ -702,6 +749,8 @@ const erase = (items: Target[]) =>
         path,
         targets: list,
       });
+      const count = items.length - failed.length;
+      if (count > 0) record(tab, 'remote', 'erased', { name: items[0].entry.name, count });
       if (failed.length === 0) toast('good', say('deleted'));
       else {
         const { help } = explain(get().settings.lang, failed[0].error.code);
@@ -717,11 +766,24 @@ export const changeRights = (items: Target[], mode: number, reach: string) =>
   attempt(async () => {
     const { tab, path } = items[0];
     const list = items.map((item) => ({ path: item.path, kind: item.entry.kind }));
+    const before = rightsBefore(
+      tab,
+      items.map((item) => ({ path: item.path, name: item.entry.name, kind: item.entry.kind })),
+    );
     try {
       const { done, failed } = await runTask<{ done: number; failed: { error: EngineError }[] }>(
         'task.rights',
         { session: tab, path, targets: list, mode, reach },
       );
+      // What is inside a folder had rights that nobody wrote down.
+      if (done > 0)
+        record(
+          tab,
+          'remote',
+          'rights',
+          { name: items[0].entry.name, count: done },
+          reach === 'chosen' ? before : null,
+        );
       if (failed.length > 0) {
         const { help } = explain(get().settings.lang, failed[0].error.code);
         toast('bad', say('rightsPartly', { count: failed.length }), help, failed[0].error.message);
@@ -762,6 +824,13 @@ export const duplicate = (items: Target[]) =>
         made.push(name);
       }
     } finally {
+      if (made.length > 0)
+        recordMade(
+          tab,
+          side,
+          'copied',
+          made.map((name) => joinPath(side, pane.path, name)),
+        );
       await load(tab, side);
       if (made.length > 0) patchPane(tab, side, { selected: new Set(made), focus: made[0] });
     }
@@ -772,6 +841,12 @@ async function copyHere(items: Target[], tab: string, into: string): Promise<voi
   const paths = items.map((item) => item.path);
   const made = await call<string[]>('local.copy', { paths, into }).finally(() => load(tab, 'local'));
   if (findTab(tab)?.local.path === into) patchPane(tab, 'local', { selected: new Set(made), focus: made[0] });
+  recordMade(
+    tab,
+    'local',
+    'copied',
+    made.map((name) => joinPath('local', into, name)),
+  );
   toast('good', say('copiedHere', { count: made.length }));
 }
 
@@ -780,14 +855,14 @@ export const renameAll = (changes: { target: Target; name: string }[]) =>
   attempt(async () => {
     const { tab, side, path } = changes[0].target;
     const folder = parentPath(side, path) ?? '/';
-    const rename = (from: string, to: string) =>
-      call(`${side}.rename`, {
-        session: tab,
-        from: joinPath(side, folder, from),
-        to: joinPath(side, folder, to),
-      });
+    const rename = async (from: string, to: string) => {
+      const move = { from: joinPath(side, folder, from), to: joinPath(side, folder, to) };
+      await call(`${side}.rename`, { session: tab, ...move });
+      moves.push(move);
+    };
     const old = new Set(changes.map(({ target }) => target.entry.name));
     const later: [string, string][] = [];
+    const moves: { from: string; to: string }[] = [];
     try {
       for (const { target, name } of changes) {
         const from = target.entry.name;
@@ -802,6 +877,10 @@ export const renameAll = (changes: { target: Target; name: string }[]) =>
       toast('good', say('renamedMany', { count: changes.length }));
       patchPane(tab, side, { selected: new Set(changes.map(({ name }) => name)) });
     } finally {
+      if (moves.length > 0) {
+        record(tab, side, 'renamedMany', { count: changes.length }, { do: 'move', moves });
+        moves.forEach((move) => notesFollow(tab, side, [move]));
+      }
       await load(tab, side);
     }
   });
@@ -867,7 +946,13 @@ function sentBack({ session, path, error }: SentBack): void {
 
 export function take(items: Target[], cut: boolean): void {
   if (items.length === 0) return;
-  set({ clipboard: { targets: items, cut } });
+  const words = items.map((item) => item.path).join('\n');
+  set({ clipboard: { targets: items, cut, words: null } });
+  // The clipboard of the system knows too: whatever is copied elsewhere later takes over.
+  navigator.clipboard?.writeText(words).then(
+    () => set((state) => ({ clipboard: state.clipboard && { ...state.clipboard, words } })),
+    () => {},
+  );
   toast('good', say(cut ? 'cutDone' : 'copyDone', { count: items.length }), say('pasteHelp'));
 }
 
@@ -891,6 +976,74 @@ export function paste(tab: string, side: Side): void {
     flow(items, { tab, side }, pane.path);
     // Nothing is erased on the other side: a file is worth more than a quick move.
     if (cut) toast('good', say('cutKept'), say('cutKeptHelp'));
+  }
+}
+
+/** Files up to this size fit in the clipboard without freezing the window. */
+const CLIP = 64 * 1024 * 1024;
+
+const base64Of = (blob: Blob) =>
+  new Promise<string>((done, fail) => {
+    const reader = new FileReader();
+    reader.onload = () => done(String(reader.result).split(',', 2)[1] ?? '');
+    reader.onerror = () => fail(reader.error);
+    reader.readAsDataURL(blob);
+  });
+
+const saveClip = (tab: string, side: Side, blob: Blob, name: string) =>
+  attempt(async () => {
+    const pane = findTab(tab)?.[side];
+    if (!pane) return;
+    if (blob.size > CLIP) throw { code: 'too_large', message: name };
+    const path = joinPath(side, pane.path, name);
+    const session = side === 'remote' ? tab : null;
+    await call('clip.save', { session, path, base64: await base64Of(blob) });
+    recordMade(tab, side, 'created', [path]);
+    await load(tab, side);
+    patchPane(tab, side, { selected: new Set([name]), focus: name });
+    toast('good', say('clipSaved', { name }));
+  });
+
+/** What was copied in another program becomes a file here: a screenshot, a text, or files. */
+export function pasteContent(tab: string, side: Side, files: File[], text: string): void {
+  // A picture has no name of its own, and the system calls it `image.png`.
+  const named = files.filter((file) => !/^image\.\w+$/.test(file.name));
+  if (named.length > 0) {
+    void (async () => {
+      for (const file of named) await saveClip(tab, side, file, file.name);
+    })();
+    return;
+  }
+  const picture = files.at(0);
+  const blob = picture ?? (text.trim() ? new Blob([text], { type: 'text/plain' }) : null);
+  if (!blob) return toast('good', say('clipEmpty'), say('clipEmptyHelp'));
+  const end = picture ? (picture.type.split('/')[1] ?? 'png').replace('jpeg', 'jpg') : 'txt';
+  const value = `${say(picture ? 'clipPicture' : 'clipText')} ${stamp()}.${end}`;
+  openDialog({
+    kind: 'ask',
+    title: say(picture ? 'clipPictureTitle' : 'clipTextTitle'),
+    label: say('name'),
+    value,
+    select: value.lastIndexOf('.'),
+    confirm: say('saveFile'),
+    done: (name) => void saveClip(tab, side, blob, name),
+  });
+}
+
+/** The same from a menu, where no key was pressed: the system may ask for an agreement. */
+export async function pasteFromSystem(tab: string, side: Side): Promise<void> {
+  try {
+    const items = await navigator.clipboard.read();
+    const files: File[] = [];
+    let text = '';
+    for (const item of items) {
+      const type = item.types.find((name) => name.startsWith('image/'));
+      if (type) files.push(new File([await item.getType(type)], `image.${type.split('/')[1]}`, { type }));
+      else if (item.types.includes('text/plain')) text = await (await item.getType('text/plain')).text();
+    }
+    pasteContent(tab, side, files, text);
+  } catch {
+    toast('bad', say('clipClosed'), say('clipClosedHelp'));
   }
 }
 
@@ -926,7 +1079,22 @@ export interface Progress {
   size?: number;
   done?: number;
   hits?: { dir: string; entry: Entry }[];
+  /** While the duplicates are compared. */
+  compared?: number;
+  /** While a file is followed. */
+  text?: string;
+  again?: boolean;
 }
+
+/** What happens on the page that a phone opened. */
+export interface ShareNews {
+  id: string;
+  step: 'seen' | 'sending' | 'sent' | 'receiving' | 'received' | 'failed';
+  name?: string;
+  error?: EngineError;
+}
+
+export const shareListeners = new Map<string, (news: ShareNews) => void>();
 
 const taskListeners = new Map<string, (progress: Progress) => void>();
 
@@ -985,6 +1153,64 @@ export const transfer = (
     }
   });
 
+/** Brings items of a server as one ZIP in the folder of this computer that is open. */
+export function pack(items: Target[]): void {
+  if (items.length === 0) return;
+  const { tab, path, entry } = items[0];
+  const page = findTab(tab);
+  if (!page) return;
+  const into = page.local.path;
+  const one = items.length === 1;
+  const folder = baseName(parentPath('remote', path) ?? '/').replaceAll('/', '');
+  openDialog({
+    kind: 'work',
+    title: say('packTitle'),
+    name: 'task.pack',
+    args: {
+      session: tab,
+      path,
+      targets: items.map((item) => ({ path: item.path, kind: item.entry.kind })),
+      into,
+      name: `${one ? entry.name : `${folder || label(page.session.profile)} ${stamp()}`}.zip`,
+    },
+    done: (result) => {
+      const { name, files } = result as { name: string; files: number };
+      record(tab, 'local', 'packed', { name });
+      void load(tab, 'local');
+      const show = async () => {
+        set({ active: tab, side: 'local' });
+        patchTab(tab, { across: null });
+        if (findTab(tab)?.local.path !== into) await go(tab, 'local', into);
+        patchPane(tab, 'local', { selected: new Set([name]), focus: name, filter: '' });
+      };
+      toast('good', say('packed', { name }), say('fileCount', { count: files }), undefined, {
+        label: say('show'),
+        run: () => void show(),
+      });
+    },
+  });
+}
+
+/** Opens a ZIP in a new folder next to it, on the server or here. */
+export function unpack({ tab, side, path }: Target): void {
+  openDialog({
+    kind: 'work',
+    title: say('unpackTitle'),
+    name: side === 'remote' ? 'task.unpack' : 'local.unpack',
+    args: { session: tab, path },
+    done: (result) => {
+      const { name, files, refused } = result as { name: string; files: number; refused: number };
+      recordMade(tab, side, 'unpacked', [joinPath(side, parentPath(side, path) ?? '/', name)]);
+      void load(tab, side).then(() => patchPane(tab, side, { selected: new Set([name]), focus: name }));
+      const help = [
+        say('fileCount', { count: files }),
+        refused > 0 && say('unpackRefused', { count: refused }),
+      ].filter(Boolean);
+      toast('good', say('unpacked', { name }), help.join('. '));
+    },
+  });
+}
+
 /** Brings the selection of one bank into the folder open on the other bank. */
 export function transferSelection(id: string, from: Side, into?: string): void {
   const page = findTab(id);
@@ -1039,6 +1265,7 @@ function receiveJobs(changed: Job[]): void {
   set({ jobs });
 
   for (const [session, sides] of touched) for (const side of sides) refreshSoon(session, side);
+  tellTransfers(jobs);
 
   const wasBusy = Object.values(before).some((job) => !over(job));
   const list = Object.values(jobs);
@@ -1054,6 +1281,27 @@ function receiveJobs(changed: Job[]): void {
       );
     }
   }
+}
+
+/** The files that arrived and that the history does not know yet. */
+const told = new Set<number>();
+
+/** Once everything is still, one line for each way instead of one for each file. */
+function tellTransfers(jobs: Record<number, Job>): void {
+  const list = Object.values(jobs);
+  if (!list.every(over)) return;
+  const groups = new Map<string, Job[]>();
+  for (const job of list) {
+    if (job.state !== 'done' || told.has(job.id)) continue;
+    told.add(job.id);
+    const key = `${job.session} ${job.way}`;
+    groups.set(key, [...(groups.get(key) ?? []), job]);
+  }
+  for (const [first, ...others] of groups.values())
+    record(first.session, 'remote', first.way === 'download' ? 'got' : 'sent', {
+      name: first.name,
+      count: others.length + 1,
+    });
 }
 
 const refreshing = new Map<string, ReturnType<typeof setTimeout>>();

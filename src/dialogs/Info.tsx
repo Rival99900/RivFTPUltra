@@ -6,6 +6,8 @@ import { call } from '../lib/engine';
 import { formatDate, formatMode, formatSize, isFolder, parentPath } from '../lib/format';
 import { closeDialog, useStore, type Target } from '../lib/store';
 import type { Weight } from '../lib/types';
+import { aboutName } from '../lib/about';
+import { noteOf, writeNote } from '../lib/notes';
 import { FileIcon, Icon } from '../parts/Icon';
 import { Modal } from './Modal';
 
@@ -18,6 +20,7 @@ export function Info({ targets }: { targets: Target[] }) {
   const [weighing, setWeighing] = useState(false);
   const [hash, setHash] = useState<string | null>(null);
   const [share, setShare] = useState<number | null>(null);
+  const [note, setNote] = useState(() => noteOf(targets[0]));
   const cancel = useRef(() => {});
   const [{ side, tab, path, entry }] = targets;
   const one = targets.length === 1;
@@ -82,8 +85,18 @@ export function Info({ targets }: { targets: Target[] }) {
       </>
     ) : null;
 
+  const about = one ? aboutName(entry.name, isFolder(entry)) : null;
   return (
     <Modal title={one ? entry.name : t('items', { count: targets.length })} size="medium">
+      {about && (
+        <div className={`about ${about.advice}`}>
+          <Icon name="question" size={22} />
+          <p>
+            {t(about.text)}
+            <strong>{t(`advice_${about.advice}`)}</strong>
+          </p>
+        </div>
+      )}
       <dl className="facts about-item">
         {row('game', title)}
         {one &&
@@ -160,6 +173,20 @@ export function Info({ targets }: { targets: Target[] }) {
             ),
           )}
       </dl>
+      {one && (
+        <label>
+          {t('note')}
+          <input
+            value={note}
+            maxLength={500}
+            placeholder={t('noteCard')}
+            onChange={(event) => {
+              setNote(event.target.value);
+              writeNote(targets[0], event.target.value.trim());
+            }}
+          />
+        </label>
+      )}
       {weight?.closed ? <p className="hint">{t('closedFolders', { count: weight.closed })}</p> : null}
       {!one && (
         <ul className="info-list">

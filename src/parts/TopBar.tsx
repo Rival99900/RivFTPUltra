@@ -2,7 +2,6 @@ import { useEffect, useRef, type MouseEvent } from 'react';
 import { useText } from '../i18n';
 import { closeTab, connect, duplicateTab, label } from '../lib/actions';
 import { keyText, openDialog, set, useStore, type Tab } from '../lib/store';
-import { installUpdate } from '../lib/update';
 import { Icon } from './Icon';
 import { Logo } from './Logo';
 
@@ -112,10 +111,15 @@ export function TopBar() {
       </button>
       <span className="space" />
       {update && (
-        <button className="update-button" title={update.notes} onClick={() => void installUpdate()}>
+        <button
+          className="update-button"
+          title={t('updateTitle')}
+          aria-label={t('updateTo', { version: update.version })}
+          onClick={() => openDialog({ kind: 'update' })}
+        >
           <Icon name="update" size={16} />
           <span>
-            {update.percent === null ? t('updateTo', { version: update.version }) : `${update.percent} %`}
+            {update.state === 'busy' ? `${update.percent} %` : t('updateTo', { version: update.version })}
           </span>
         </button>
       )}

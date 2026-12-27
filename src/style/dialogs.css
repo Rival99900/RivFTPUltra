@@ -92,9 +92,14 @@ dl {
   align-items: center;
   gap: 10px;
 
+  &.wrap {
+    flex-wrap: wrap;
+  }
+
   > p,
   > .where {
     flex: 1;
+    min-width: 0;
     overflow-wrap: anywhere;
   }
 }

@@ -12,6 +12,7 @@ type Of<K extends Dialog['kind']> = Extract<Dialog, { kind: K }>;
 export function Ask({ dialog }: { dialog: Of<'ask'> }) {
   const t = useText();
   const [value, setValue] = useState(dialog.value);
+  const ready = dialog.optional || value.trim() !== '';
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     input.current?.focus();
@@ -21,7 +22,7 @@ export function Ask({ dialog }: { dialog: Of<'ask'> }) {
     <Modal
       title={dialog.title}
       onSubmit={() => {
-        if (!value.trim()) return;
+        if (!ready) return;
         closeDialog();
         dialog.done(dialog.secret ? value : value.trim());
       }}
@@ -42,7 +43,7 @@ export function Ask({ dialog }: { dialog: Of<'ask'> }) {
         <button type="button" className="soft" onClick={closeDialog}>
           {t('cancel')}
         </button>
-        <button className="main" disabled={!value.trim()}>
+        <button className="main" disabled={!ready}>
           {dialog.confirm}
         </button>
       </footer>

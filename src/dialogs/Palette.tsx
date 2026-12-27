@@ -1,6 +1,9 @@
 import { useMemo, useState } from 'react';
 import { useText } from '../i18n';
+import { toggleAlarm } from '../lib/alarm';
+import { runSaved } from '../lib/saved';
 import {
+  attempt,
   closeTab,
   connect,
   create,
@@ -20,7 +23,7 @@ const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toL
 /** Every action by its name, for those who prefer the keyboard. */
 export function Palette() {
   const t = useText();
-  const { profiles, active, tabs, side, mobile } = useStore();
+  const { profiles, active, tabs, side, mobile, tasks } = useStore();
   const [text, setText] = useState('');
   const [at, setAt] = useState(0);
   const tab = tabs.find((item) => item.id === active);
@@ -38,6 +41,14 @@ export function Palette() {
         ...(isConsole(id) ? [{ name: t('spots'), run: () => openDialog({ kind: 'spots', tab: id }) }] : []),
         { name: t('compare'), run: () => openDialog({ kind: 'compare', tab: id }) },
         { name: t('usage'), run: () => openDialog({ kind: 'usage', tab: id }) },
+        { name: t('toolbox'), run: () => openDialog({ kind: 'toolbox', tab: id }) },
+        { name: t('changes'), run: () => openDialog({ kind: 'changes', tab: id }) },
+        { name: t('recent'), run: () => openDialog({ kind: 'recent', tab: id }) },
+        { name: t('health'), run: () => openDialog({ kind: 'health', tab: id }) },
+        { name: t('twins'), run: () => openDialog({ kind: 'twins', tab: id }) },
+        { name: t('oneClick'), run: () => openDialog({ kind: 'oneClick', tab: id }) },
+        { name: t('history'), run: () => set({ dock: 'history' }) },
+        { name: t(tab.alarm ? 'alarmStop' : 'alarm'), run: () => void attempt(() => toggleAlarm(id)) },
         { name: t('deepLook'), run: () => openDialog({ kind: 'deepLook', tab: id }) },
         { name: t('serverDetails'), run: () => openDialog({ kind: 'server', tab: id }) },
         {
@@ -74,12 +85,15 @@ export function Palette() {
       if (item.id !== active)
         list.push({ name: label(item.session.profile), run: () => set({ active: item.id }) });
     if (active !== 'home') list.push({ name: t('home'), run: () => set({ active: 'home' }) });
+    for (const task of tasks)
+      list.push({ name: `${t('taskRun')}: ${task.name}`, run: () => void runSaved(task) });
     for (const profile of profiles)
       list.push({ name: `${t('connect')}: ${label(profile)}`, run: () => void connect(profile) });
+    list.push({ name: t('whatsNew'), run: () => openDialog({ kind: 'news' }) });
     list.push({ name: t('shortcuts'), run: () => openDialog({ kind: 'shortcuts' }) });
     list.push({ name: t('settings'), run: () => openDialog({ kind: 'settings' }) });
     return list;
-  }, [tab, tabs, active, profiles, side, mobile, t]);
+  }, [tab, tabs, active, profiles, tasks, side, mobile, t]);
 
   const shown = actions.filter((action) => plain(action.name).includes(plain(text)));
   const run = (index: number) => {

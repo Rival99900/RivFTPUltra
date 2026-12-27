@@ -2,9 +2,10 @@ import { useRef, useState, type MouseEvent } from 'react';
 import { useText } from '../i18n';
 import type { Key } from '../i18n/en';
 import { complain, connect, importServers, label, removeProfile, runTask } from '../lib/actions';
-import { formatDate, parseAddress } from '../lib/format';
+import { baseName, formatDate, parseAddress } from '../lib/format';
 import { set, useStore } from '../lib/store';
-import type { Device, Profile, Template } from '../lib/types';
+import { removeTask, runSaved } from '../lib/saved';
+import type { Device, Profile, SavedTask, Template } from '../lib/types';
 import { ConnectForm } from './ConnectForm';
 import { Icon } from './Icon';
 import { KofiButton } from './Support';
@@ -124,6 +125,7 @@ export function Home() {
         </form>
         <p className={bad ? 'hint bad' : 'hint'}>{t(bad ? 'badAddress' : 'addressHint')}</p>
 
+        <Tasks />
         <div className="home-title">
           <h2>{t('savedServers')}</h2>
           {profiles.length > 5 && (
@@ -219,6 +221,59 @@ export function Home() {
         />
       </section>
     </main>
+  );
+}
+
+/** The transfers that start again with one click. */
+function Tasks() {
+  const t = useText();
+  const lang = useStore((state) => state.settings.lang);
+  const tasks = useStore((state) => state.tasks);
+  const profiles = useStore((state) => state.profiles);
+  const [busy, setBusy] = useState('');
+  if (tasks.length === 0) return null;
+  const run = async (task: SavedTask) => {
+    setBusy(task.id);
+    await runSaved(task);
+    setBusy('');
+  };
+  return (
+    <>
+      <h2>{t('yourTasks')}</h2>
+      <ul className="servers tasks">
+        {tasks.map((task) => {
+          const { id, name, way, mode, local, remote, lastRun } = task;
+          const profile = profiles.find((item) => item.id === task.profile);
+          const server = `${profile ? label(profile) : '?'} ${baseName(remote)}`;
+          const [from, to] = way === 'upload' ? [baseName(local), server] : [server, baseName(local)];
+          return (
+            <li key={id}>
+              <span className="badge" style={{ '--mark': profile?.color || undefined }}>
+                <Icon name="bolt" size={20} />
+              </span>
+              <span className="server-text">
+                <strong>{name}</strong>
+                <small title={`${local} ↔ ${remote}`}>
+                  {from} → {to}, {t(`task_${mode}`).toLowerCase()}
+                </small>
+              </span>
+              <small className="server-when">{lastRun ? formatDate(lastRun, lang) : t('taskNever')}</small>
+              <button className="main" disabled={busy !== ''} onClick={() => void run(task)}>
+                {t(busy === id ? 'connecting' : 'taskRun')}
+              </button>
+              <button
+                className="round"
+                aria-label={`${t('remove')} ${name}`}
+                title={t('remove')}
+                onClick={() => removeTask(id)}
+              >
+                <Icon name="close" size={16} />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </>
   );
 }
 

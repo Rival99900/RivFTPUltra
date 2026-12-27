@@ -14,6 +14,7 @@ import {
   titleId,
   webLink,
   wholeNumber,
+  stamp,
 } from './format';
 import type { Entry } from './types';
 
@@ -142,4 +143,8 @@ it('keeps a number between its bounds', () => {
   expect(['21', '', 'x', '-4', '3.9', '70000'].map((text) => wholeNumber(text, 65535))).toEqual([
     21, 0, 0, 0, 3, 65535,
   ]);
+});
+
+it('stamps the name of a copy with a date that sorts', () => {
+  expect(stamp(new Date(2026, 0, 5, 7, 8, 9))).toBe('2026-01-05 07.08.09');
 });

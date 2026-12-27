@@ -126,6 +126,13 @@ export function freeName(name: string, taken: ReadonlySet<string>): string {
   return `${stem} (${number})${end}`;
 }
 
+/** `2026-12-27 16.08.12`: sorts well, and every system accepts it in a name. */
+export function stamp(date = new Date()): string {
+  const two = (number: number) => String(number).padStart(2, '0');
+  const day = [date.getFullYear(), two(date.getMonth() + 1), two(date.getDate())].join('-');
+  return `${day} ${[date.getHours(), date.getMinutes(), date.getSeconds()].map(two).join('.')}`;
+}
+
 /** Folders that web hosts give as the root of the site. */
 const siteRoots = ['public_html', 'www', 'htdocs', 'httpdocs', 'web', 'html'];
 

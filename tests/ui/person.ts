@@ -6,6 +6,9 @@ import { test as base, expect, type Locator, type Page } from '@playwright/test'
 export const LAB = '/tmp/rivftp-lab';
 type Side = 'local' | 'remote';
 
+/** `seen`: the news of a version only show once, and not in front of every test. */
+export const settings = { lang: 'en', theme: 'light', updates: false, seen: '99.0.0' };
+
 /** An engine for each worker, with its own settings and its own home. */
 interface Computer {
   url: string;
@@ -113,6 +116,8 @@ export const test = base.extend<{ person: Person }, { computer: Computer }>({
           RIVFTP_DATA: `${root}/data`,
           RIVFTP_BRIDGE_PORT: String(port),
           RIVFTP_NO_OPEN: '1',
+          // The page for phones: a test machine has no home network.
+          RIVFTP_SHARE_IP: '127.0.0.1',
         },
       });
       const url = `http://127.0.0.1:${port}`;
@@ -134,7 +139,8 @@ export const test = base.extend<{ person: Person }, { computer: Computer }>({
     for (const { id } of sessions) await person.engine('session.close', { session: id });
     for (const { id } of profiles) await person.engine('profile.delete', { id });
     await person.engine('transfer.clear');
-    await person.engine('settings.save', { settings: { lang: 'en', theme: 'light', updates: false } });
+    await person.engine('settings.save', { settings });
+    for (const name of ['journal', 'notes', 'tasks']) await person.engine('memo.save', { name, value: null });
     const problems: string[] = [];
     page.on('pageerror', (error) => problems.push(error.message));
     await page.goto(computer.url);

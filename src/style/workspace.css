@@ -28,6 +28,20 @@
       color: var(--deep-ink);
     }
 
+    /* At the end of the bar, and always in sight when the bar is longer than the window. */
+    &.tools-button {
+      position: sticky;
+      right: 0;
+      margin-left: auto;
+      background: var(--deep-2);
+      color: var(--deep-ink);
+      box-shadow: -10px 0 10px var(--deep);
+
+      .icon {
+        color: var(--stream);
+      }
+    }
+
     &.amber .icon {
       color: var(--flame);
     }

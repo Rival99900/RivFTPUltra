@@ -2,7 +2,20 @@ import { create } from 'zustand';
 import type { Lang } from '../i18n';
 import type { Key } from '../i18n/en';
 import type { SortKey } from './format';
-import type { EngineError, Entry, Job, LogLine, Place, Profile, Session, Side, Space } from './types';
+import type {
+  Deed,
+  EngineError,
+  Entry,
+  Job,
+  LogLine,
+  Place,
+  Profile,
+  SavedTask,
+  Session,
+  Side,
+  Space,
+} from './types';
+import type { News } from './versions';
 
 export interface Settings {
   lang: Lang;
@@ -21,6 +34,22 @@ export interface Settings {
   /** Favorite folders of this computer. */
   favorites: string[];
   updates: boolean;
+  /** Leave behind what systems scatter in folders, such as `Thumbs.db`. */
+  skipJunk: boolean;
+  /** The last version whose news were shown. */
+  seen: string;
+}
+
+/** A newer version, and the way this copy can get it. */
+export interface Update {
+  version: string;
+  how: 'itself' | 'android' | 'ios' | 'page';
+  file: string | null;
+  sum: string | null;
+  page: string | null;
+  news: News[];
+  state: 'ready' | 'busy';
+  percent: number;
 }
 
 export interface SavedPage {
@@ -60,6 +89,8 @@ export interface Tab {
   across: string | null;
   /** The folder sent as it changes. */
   live: { id: string; local: string; remote: string } | null;
+  /** The folder of the server that calls when something changes in it. */
+  alarm: string | null;
 }
 
 export interface MenuItem {
@@ -76,7 +107,8 @@ export interface Toast {
   title: string;
   help?: string;
   raw?: string;
-  action?: { label: string; run: () => void };
+  /** `deed` is the action of the history that this button takes back. */
+  action?: { label: string; run: () => void; deed?: string };
 }
 
 export interface Target {
@@ -98,6 +130,8 @@ export type Dialog =
       placeholder?: string;
       confirm: string;
       secret?: boolean;
+      /** An empty answer is an answer. */
+      optional?: boolean;
       select?: number;
       done: (value: string) => void;
     }
@@ -120,7 +154,24 @@ export type Dialog =
   | { kind: 'info'; tab: string; targets: Target[] }
   | { kind: 'usage'; tab: string }
   | { kind: 'compare'; tab: string }
-  | { kind: 'server'; tab: string };
+  | { kind: 'server'; tab: string }
+  | { kind: 'toolbox'; tab: string }
+  | { kind: 'changes'; tab: string }
+  | { kind: 'recent'; tab: string }
+  | { kind: 'health'; tab: string }
+  | { kind: 'twins'; tab: string }
+  | { kind: 'oneClick'; tab: string }
+  | { kind: 'follow'; target: Target }
+  | { kind: 'phone'; items: Target[]; into: { tab: string; side: Side; path: string } | null }
+  | {
+      kind: 'work';
+      title: string;
+      name: string;
+      args: Record<string, unknown>;
+      done: (result: unknown) => void;
+    }
+  | { kind: 'update' }
+  | { kind: 'news'; since?: string };
 
 export interface State {
   ready: boolean;
@@ -137,12 +188,15 @@ export interface State {
   /** Phones have no recycle bin, no keychain and no other program to open files. */
   mobile: boolean;
   platform: string;
-  /** `page` is where to get it, when this copy cannot replace itself. */
-  update: { version: string; notes: string; page: string | null; percent: number | null } | null;
+  update: Update | null;
+  /** The last actions, the most recent first. */
+  journal: Deed[];
+  notes: Record<string, Record<string, string>>;
+  tasks: SavedTask[];
   tabs: Tab[];
   active: string;
-  /** What Ctrl C or Ctrl X took. */
-  clipboard: { targets: Target[]; cut: boolean } | null;
+  /** What Ctrl C or Ctrl X took, and the words that stand for it in the clipboard of the system. */
+  clipboard: { targets: Target[]; cut: boolean; words: string | null } | null;
   /** The bank that receives the keyboard, and the one on screen on a phone. */
   side: Side;
   jobs: Record<number, Job>;
@@ -151,7 +205,7 @@ export interface State {
   toasts: Toast[];
   dialogs: Dialog[];
   menu: { x: number; y: number; items: (MenuItem | null)[] } | null;
-  dock: 'transfers' | 'activity' | null;
+  dock: 'transfers' | 'activity' | 'history' | null;
 }
 
 export const newPane = (path: string, hidden: boolean): PaneState => ({
@@ -187,6 +241,8 @@ export const useStore = create<State>(() => ({
     pages: [],
     favorites: [],
     updates: true,
+    skipJunk: false,
+    seen: '',
   },
   profiles: [],
   places: [],
@@ -198,6 +254,9 @@ export const useStore = create<State>(() => ({
   mobile: false,
   platform: '',
   update: null,
+  journal: [],
+  notes: {},
+  tasks: [],
   clipboard: null,
   tabs: [],
   active: 'home',
@@ -215,6 +274,9 @@ export const get = useStore.getState;
 export const set = useStore.setState;
 
 export const findTab = (id: string) => get().tabs.find((tab) => tab.id === id);
+
+/** The account of a server, whatever name was given to it. */
+export const serverKey = ({ user, host, port }: Profile) => `${user}@${host}:${port}`.toLowerCase();
 
 /** What a bank shows. The left one can hold another server, which is the remote side of its page. */
 export function bankOf(page: Tab, bank: Side): { tab: Tab; side: Side } {

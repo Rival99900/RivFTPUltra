@@ -11,7 +11,7 @@ for (const [size, width, height] of [
   for (const lang of ['en', 'fr'])
     test(`nothing overflows in ${size} (${lang})`, async ({ page, person }) => {
       await page.setViewportSize({ width, height });
-      const settings = { lang, theme: 'dark', updates: false };
+      const settings = { lang, theme: 'dark', updates: false, seen: '99.0.0' };
       const profile = {
         name: 'A server with a rather long name, on purpose',
         template: 'website',
@@ -70,6 +70,31 @@ for (const [size, width, height] of [
         await page.keyboard.press('Escape');
         await expect(person.dialog()).toHaveCount(0);
       }
+      // The windows of the toolbox, and what they find.
+      const toolbox = page.locator('.tools-button');
+      await toolbox.click();
+      const cards = page.locator('.tools').first().locator('button');
+      expect(await tooWide(page), 'toolbox').toEqual([]);
+      const count = await cards.count();
+      await page.keyboard.press('Escape');
+      // All but the alarm and the history, which open no window.
+      for (const index of [0, 1, 2, 3, 4, 6]) {
+        expect(index).toBeLessThan(count);
+        await toolbox.click();
+        await cards.nth(index).click();
+        await expect(page.locator('.tools')).toHaveCount(0);
+        const start = person.dialog().locator('form > .line .main');
+        if (await start.count()) {
+          await start.click();
+          await expect(start).toBeEnabled();
+        }
+        const compare = person.dialog().locator('.cards .soft');
+        if (await compare.count()) await compare.first().click();
+        await expect(person.dialog().getByRole('progressbar')).toHaveCount(0);
+        expect(await tooWide(page), `tool ${index}`).toEqual([]);
+        await page.keyboard.press('Escape');
+        await expect(person.dialog()).toHaveCount(0);
+      }
       // The menus and the questions about files.
       const item = page.locator('.bank-local .row').first();
       if (width > 700) {
@@ -93,6 +118,12 @@ for (const [size, width, height] of [
         .getByRole('button', { name: /shortcuts|Raccourcis/ })
         .click();
       expect(await tooWide(page)).toEqual([]);
+      await page.keyboard.press('Escape');
+      await person
+        .dialog()
+        .getByRole('button', { name: /What’s new|Nouveautés/ })
+        .click();
+      expect(await tooWide(page), 'news').toEqual([]);
       await page.keyboard.press('Escape');
       await page.keyboard.press('Escape');
 

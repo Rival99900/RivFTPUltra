@@ -1,66 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { exactAnswer, useText } from '../i18n';
 import type { Key } from '../i18n/en';
-import {
-  complain,
-  go,
-  isConsole,
-  load,
-  runTask,
-  toast,
-  transfer,
-  type Item,
-  type Progress,
-} from '../lib/actions';
+import { complain, isConsole, load, toast, transfer, type Item } from '../lib/actions';
 import { call } from '../lib/engine';
 import { baseName, formatSize, isFolder, joinPath, parentPath } from '../lib/format';
 import { closeDialog, findTab, patchPane, useStore, type Tab } from '../lib/store';
 import type { Difference, Entry, Kind, Side } from '../lib/types';
 import { FileIcon, Icon } from '../parts/Icon';
 import { Modal } from './Modal';
-
-/** Runs one long job at a time, and stops it when the window closes. */
-function useTask() {
-  const [progress, setProgress] = useState<Progress | null>(null);
-  const [busy, setBusy] = useState(false);
-  const cancel = useRef(() => {});
-  const run = async <T,>(
-    name: string,
-    args: Record<string, unknown>,
-    onProgress?: (progress: Progress) => void,
-  ): Promise<T | null> => {
-    setBusy(true);
-    try {
-      return await runTask<T>(
-        name,
-        args,
-        (next) => {
-          setProgress(next);
-          onProgress?.(next);
-        },
-        (stop) => (cancel.current = stop),
-      );
-    } catch (error) {
-      complain(error);
-      return null;
-    } finally {
-      setBusy(false);
-      setProgress(null);
-      cancel.current = () => {};
-    }
-  };
-  const close = () => {
-    cancel.current();
-    closeDialog();
-  };
-  return { progress, busy, run, close, stop: () => cancel.current() };
-}
-
-async function show(tab: string, dir: string, name: string): Promise<void> {
-  closeDialog();
-  await go(tab, 'remote', dir);
-  patchPane(tab, 'remote', { selected: new Set([name]), focus: name, hidden: true });
-}
+import { show, useTask } from './shared';
 
 export function DeepLook({ tab }: { tab: Tab }) {
   const t = useText();

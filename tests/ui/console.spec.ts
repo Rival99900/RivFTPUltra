@@ -1,4 +1,4 @@
-import { expect, test, tooWide } from './person';
+import { expect, settings, test, tooWide } from './person';
 
 /** An invented PS4, see `make_tree` in tests/servers/console.py. */
 const console = {
@@ -105,7 +105,7 @@ for (const [lang, width, height] of [
 ] as const)
   test(`the screens of the console fit in ${width} pixels (${lang})`, async ({ page, person }) => {
     await page.setViewportSize({ width, height });
-    await person.engine('settings.save', { settings: { lang, theme: 'dark', updates: false } });
+    await person.engine('settings.save', { settings: { ...settings, lang, theme: 'dark' } });
     await page.reload();
     await person.goTo('/user/app');
     await expect(page.locator('.bank-remote .title').first()).toBeVisible();

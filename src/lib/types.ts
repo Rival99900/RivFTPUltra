@@ -103,6 +103,61 @@ export interface Space {
   total: number | null;
 }
 
+/** How to take back an action. */
+export type Undo =
+  | { do: 'move'; moves: { from: string; to: string }[] }
+  | { do: 'restore'; items: unknown[] }
+  | { do: 'bin'; paths: string[] }
+  | { do: 'rights'; items: { path: string; kind: Kind; mode: number }[] };
+
+/** One line of the history. */
+export interface Deed {
+  id: string;
+  at: number;
+  /** The server, or `here` for this computer. */
+  place: string;
+  server: string;
+  what:
+    | 'renamed'
+    | 'renamedMany'
+    | 'moved'
+    | 'binned'
+    | 'erased'
+    | 'created'
+    | 'copied'
+    | 'rights'
+    | 'sent'
+    | 'got'
+    | 'packed'
+    | 'unpacked';
+  values: { name?: string; count?: number; to?: string };
+  undo: Undo | null;
+  undone?: boolean;
+}
+
+/** A transfer that is started again with one click. */
+export interface SavedTask {
+  id: string;
+  name: string;
+  profile: string;
+  way: 'upload' | 'download';
+  local: string;
+  remote: string;
+  /** Only what is newer, or a new dated folder each time. */
+  mode: 'newer' | 'dated';
+  lastRun: number;
+}
+
+/** The list of a folder at one moment. */
+export interface Photo {
+  id: string;
+  path: string;
+  at: number;
+  files: number;
+  folders: number;
+  size: number;
+}
+
 export interface Device {
   host: string;
   port: number;

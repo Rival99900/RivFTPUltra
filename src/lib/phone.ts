@@ -7,6 +7,8 @@ interface Phone {
   filesAllowed(): boolean;
   allowFiles(): void;
   keepAwake(on: boolean): void;
+  /** Downloads an APK, checks its SHA-256, then opens the installer. */
+  update?(address: string, sum: string): void;
 }
 
 declare global {
@@ -15,6 +17,8 @@ declare global {
     rivBack?: () => boolean;
     /** Called when the person comes back from the settings of the phone. */
     rivResume?: () => void;
+    /** News of the update: a percentage, `ready`, or `failed` and the reason. */
+    rivUpdate?: (step: string) => void;
   }
 }
 

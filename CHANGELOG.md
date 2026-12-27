@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.2.0
+
+Updates inside the app, fourteen new tools, and an iPhone source that works.
+
+**Updates**
+
+- The update button installs the new version by itself, and first shows what is new. It also works for the portable version for Windows, the `.deb` packages and Android.
+- On iPhone and iPad, it opens SideStore, AltStore or LiveContainer on the new version.
+- **What's new** is in the settings, and appears once after each update.
+
+**The toolbox**
+
+- **What changed?** remembers a folder, then tells what was added, changed or deleted since.
+- **Recently changed:** the files of the last day, week or month, wherever they are.
+- **Check-up:** speed, encryption, free space, and files that should not stay on a website.
+- **Duplicates:** the same file in several places, compared by its content.
+- **With a phone:** a QR code sends files to a phone, or receives its photos. No app, no cable, no cloud.
+- **One ZIP:** get a whole folder as a single file, or open a ZIP on the server, even when the server cannot do it.
+- **Warn me:** a message when something arrives, changes or leaves a folder.
+- **One-click tasks:** send a folder or save a dated copy, from the home page.
+
+**Files**
+
+- **History:** what you renamed, moved, created or deleted, with a way back. <kbd>Ctrl</kbd> <kbd>Z</kbd> undoes the last action.
+- **Follow live:** the lines of a journal appear as they are written.
+- **Notes:** write why a file matters. The note follows it when it is renamed.
+- **What is it?** Properties explain about sixty usual files and folders in plain words, and whether they can go.
+- <kbd>Ctrl</kbd> <kbd>V</kbd> turns a screenshot, a text or files copied in another program into files.
+- `Thumbs.db`, `.DS_Store` and others can stay behind when a folder is sent.
+
+**Fixed**
+
+- SideStore and AltStore refused the source: its dates were written in a way they cannot read. The buttons of the README now open the right app.
+- The IPA is rebuilt in the shape that sideloading tools expect, and is read again before it is published.
+- Two files with the same name deleted together no longer meet in the bin.
+
 ## 1.1.0
 
 Consoles, hidden files, and many small things that were missing.

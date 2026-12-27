@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { exactAnswer, explain, useText } from '../i18n';
 import type { Key } from '../i18n/en';
 import { clearJobs, controlJobs, showJob } from '../lib/actions';
-import { formatDuration, formatSize } from '../lib/format';
+import { formatDate, formatDuration, formatSize } from '../lib/format';
+import { clearHistory, tellDeed, undo } from '../lib/history';
 import { set, useStore } from '../lib/store';
 import { overall } from '../lib/taskbar';
 import type { Job, JobState } from '../lib/types';
@@ -26,6 +27,7 @@ export function Dock() {
   const dock = useStore((state) => state.dock);
   const jobs = useStore((state) => state.jobs);
   const preparing = useStore((state) => state.preparing);
+  const journal = useStore((state) => state.journal);
   const list = useMemo(
     () => Object.values(jobs).sort((a, b) => order[a.state] - order[b.state] || b.id - a.id),
     [jobs],
@@ -36,9 +38,9 @@ export function Dock() {
   const stopped = ids('paused', 'failed');
   const over = ids('done', 'skipped', 'cancelled');
   // Nothing to show yet: the room goes to the files.
-  const still = dock === 'transfers' && list.length === 0;
+  const still = (dock === 'transfers' && list.length === 0) || (dock === 'history' && journal.length === 0);
   const now = overall(jobs);
-  const tab = (name: 'transfers' | 'activity', count?: number) => (
+  const tab = (name: 'transfers' | 'activity' | 'history', count?: number) => (
     <button aria-expanded={dock === name} onClick={() => set({ dock: dock === name ? null : name })}>
       {t(name)}
       {count ? <b>{count}</b> : null}
@@ -49,6 +51,7 @@ export function Dock() {
     <section className={`dock${dock ? ' open' : ''}${still ? ' still' : ''}`}>
       <header>
         {tab('transfers', active.length)}
+        {tab('history')}
         {tab('activity')}
         {now ? (
           <span className="overall">
@@ -62,6 +65,11 @@ export function Dock() {
           </span>
         ) : (
           <span className="space" />
+        )}
+        {dock === 'history' && journal.length > 0 && (
+          <button className="soft" onClick={clearHistory}>
+            {t('historyClear')}
+          </button>
         )}
         {dock === 'transfers' && (
           <>
@@ -92,6 +100,7 @@ export function Dock() {
           ))}
         </div>
       )}
+      {dock === 'history' && <History />}
       {dock === 'activity' && <Activity />}
     </section>
   );
@@ -159,6 +168,36 @@ function JobRow({ job }: { job: Job }) {
         {['running', 'waiting', 'paused', 'conflict'].includes(job.state) &&
           button('close', 'stop', 'cancel')}
       </span>
+    </div>
+  );
+}
+
+/** What was done, the most recent first, with a way back when there is one. */
+function History() {
+  const t = useText();
+  const lang = useStore((state) => state.settings.lang);
+  const journal = useStore((state) => state.journal);
+  return (
+    <div className="jobs">
+      {journal.length === 0 && <p className="hint">{t('historyNone')}</p>}
+      {journal.map((deed) => (
+        <div className={deed.undone ? 'deed undone' : 'deed'} key={deed.id}>
+          <time>{formatDate(deed.at, lang)}</time>
+          <span className="cut" title={tellDeed(deed)}>
+            {tellDeed(deed)}
+          </span>
+          <small className="cut">{deed.server || t('thisComputer')}</small>
+          {deed.undone ? (
+            <small>{t('undone')}</small>
+          ) : (
+            deed.undo && (
+              <button className="soft" onClick={() => void undo(deed.id)}>
+                {t('undo')}
+              </button>
+            )
+          )}
+        </div>
+      ))}
     </div>
   );
 }

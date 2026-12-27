@@ -283,6 +283,17 @@
     font-size: 13px;
   }
 
+  /* What the person wrote about a file. */
+  .note {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 2;
+    max-width: 55%;
+    color: var(--water);
+    font-size: 13px;
+  }
+
   /* The number of a game stays whole: its name gives way first. */
   .cut:has(+ .title) {
     flex-shrink: 0;

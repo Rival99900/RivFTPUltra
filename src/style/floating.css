@@ -52,6 +52,11 @@
   overflow: visible;
 }
 
+/* A menu needs the room, and does not stay long. */
+:root:has(.menu) .toasts {
+  visibility: hidden;
+}
+
 .toast {
   display: flex;
   align-items: flex-start;
@@ -72,6 +77,11 @@
 
   p {
     color: var(--ink-2);
+  }
+
+  strong,
+  code {
+    display: block;
   }
 
   &.good > .icon {

@@ -60,6 +60,7 @@ export function SettingsDialog() {
         {check('hiddenRemote', 'showHiddenRemote')}
         {check('hiddenLocal', 'showHiddenLocal')}
         {check('trash', 'useTrash', 'useTrashHelp')}
+        {check('skipJunk', 'skipJunk', 'skipJunkHelp')}
       </section>
       <section className="group">
         <h3>{t('transfers')}</h3>
@@ -85,7 +86,7 @@ export function SettingsDialog() {
       <section className="group">
         <h3>{t('updates')}</h3>
         {check('updates', 'autoUpdates', 'autoUpdatesHelp')}
-        <div className="line">
+        <div className="line wrap">
           <button
             type="button"
             className="soft"
@@ -96,6 +97,9 @@ export function SettingsDialog() {
             }}
           >
             {t('checkUpdates')}
+          </button>
+          <button type="button" className="soft" onClick={() => openDialog({ kind: 'news' })}>
+            {t('whatsNew')}
           </button>
           <button type="button" className="soft" onClick={() => openDialog({ kind: 'shortcuts' })}>
             {t('shortcuts')}
@@ -122,6 +126,7 @@ const shortcuts: [string, Key][] = [
   ['Alt ⏎', 'info'],
   ['F2', 'rename'],
   ['Ctrl C, Ctrl X, Ctrl V', 'copyPaste'],
+  ['Ctrl Z', 'undoLast'],
   ['Ctrl A', 'selectAll'],
   ['Ctrl H', 'showHidden'],
   ['Ctrl L', 'goTo'],

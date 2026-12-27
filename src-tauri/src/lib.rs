@@ -22,7 +22,9 @@ async fn call(handle: AppHandle, app: State<'_, Arc<App>>, name: String, args: V
         #[cfg(mobile)]
         "link.open" => {
             use tauri_plugin_opener::OpenerExt;
-            let url = args["url"].as_str().filter(|url| url.starts_with("https://") || url.starts_with("http://"));
+            // The three stores of iPhones open with an address of their own.
+            let known = ["https://", "http://", "sidestore://", "altstore://", "livecontainer://"];
+            let url = args["url"].as_str().filter(|url| known.iter().any(|start| url.starts_with(start)));
             let url = url.ok_or_else(|| Error::new("bad_request", "url"))?;
             let opened = handle.opener().open_url(url, None::<&str>);
             opened.map(|()| Value::Null).map_err(|error| Error::new("system", error.to_string()))
@@ -53,6 +55,8 @@ pub fn run() {
             let dir = setup.path().app_data_dir()?;
             let engine = tauri::async_runtime::block_on(async { App::new(dir, events) });
             setup.manage(engine);
+            #[cfg(desktop)]
+            update::tidy();
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![call])

@@ -2,16 +2,25 @@ import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { isTauri } from '@tauri-apps/api/core';
 import { lazy, Suspense, useEffect, useRef } from 'react';
 import { Conflicts } from './dialogs/Conflicts';
+import { FollowDialog } from './dialogs/Follow';
+import { ChangesDialog, HealthDialog, RecentDialog, TwinsDialog } from './dialogs/Insight';
+import { OneClickDialog } from './dialogs/OneClick';
 import { Palette } from './dialogs/Palette';
+import { PhoneDialog } from './dialogs/Phone';
 import { Batch } from './dialogs/Batch';
 import { SettingsDialog, Shortcuts } from './dialogs/Settings';
 import { Ask, Confirm, Identity, Rights } from './dialogs/Simple';
 import { Info } from './dialogs/Info';
 import { Spots } from './dialogs/Spots';
+import { Toolbox } from './dialogs/Toolbox';
+import { NewsDialog, UpdateDialog } from './dialogs/Update';
+import { Work } from './dialogs/Work';
 import { Compare, DeepLook, Search, ServerDialog, UsageDialog } from './dialogs/Tools';
 import { exactAnswer, useText } from './i18n';
 import type { Key } from './i18n/en';
+import { toggleAlarm } from './lib/alarm';
 import {
+  attempt,
   closeTab,
   dismiss,
   duplicateTab,
@@ -26,7 +35,7 @@ import { bankOf, findTab, get, keyText, openDialog, set, useStore, type Dialog, 
 import type { Side } from './lib/types';
 import { goBack, keepAwake } from './lib/phone';
 import { useTaskbar } from './lib/taskbar';
-import { checkUpdate } from './lib/update';
+import { checkUpdate, greet } from './lib/update';
 import { Dock } from './parts/Dock';
 import { Home } from './parts/Home';
 import { Icon, type IconName } from './parts/Icon';
@@ -101,6 +110,7 @@ export function App() {
 
   const ready = useStore((state) => state.ready);
   useEffect(() => {
+    if (ready) greet();
     if (ready && get().settings.updates) void checkUpdate();
     window.rivBack = goBack;
     window.rivResume = () => get().tabs.forEach((page) => void load(page.id, 'local'));
@@ -159,6 +169,16 @@ function Workspace({ page }: { page: Tab }) {
           </button>
         )}
         {tool('server', 'info', 'serverDetails')}
+        {page.alarm && (
+          <button aria-pressed title={page.alarm} onClick={() => void attempt(() => toggleAlarm(page.id))}>
+            <Icon name="bell" />
+            {t('alarmStop')}
+          </button>
+        )}
+        <button className="tools-button" onClick={() => openDialog({ kind: 'toolbox', tab: page.id })}>
+          <Icon name="toolbox" />
+          {t('toolbox')}
+        </button>
       </div>
       {/* A phone shows one bank at a time. */}
       <div className="bank-switch" role="tablist">
@@ -206,6 +226,16 @@ function DialogView({ dialog }: { dialog: Dialog }) {
       return <Batch dialog={dialog} />;
     case 'palette':
       return <Palette />;
+    case 'update':
+      return <UpdateDialog />;
+    case 'news':
+      return <NewsDialog since={dialog.since} />;
+    case 'work':
+      return <Work dialog={dialog} />;
+    case 'phone':
+      return <PhoneDialog dialog={dialog} />;
+    case 'follow':
+      return <FollowDialog target={dialog.target} />;
     case 'editor':
       return (
         <Suspense>
@@ -229,6 +259,18 @@ function DialogView({ dialog }: { dialog: Dialog }) {
       return <Compare tab={tab} />;
     case 'server':
       return <ServerDialog tab={tab} />;
+    case 'toolbox':
+      return <Toolbox tab={tab} />;
+    case 'changes':
+      return <ChangesDialog tab={tab} />;
+    case 'recent':
+      return <RecentDialog tab={tab} />;
+    case 'health':
+      return <HealthDialog tab={tab} />;
+    case 'twins':
+      return <TwinsDialog tab={tab} />;
+    case 'oneClick':
+      return <OneClickDialog tab={tab} />;
   }
 }
 

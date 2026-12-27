@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ClipboardEvent,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
@@ -28,7 +29,10 @@ import {
   openEntry,
   openOutside,
   openTrash,
+  pack,
   paste,
+  pasteContent,
+  pasteFromSystem,
   remove,
   rename,
   take,
@@ -37,7 +41,10 @@ import {
   toggleFavorite,
   transferSelection,
   travel,
+  unpack,
 } from '../lib/actions';
+import { undoLast } from '../lib/history';
+import { askNote, noteOf, notesKey } from '../lib/notes';
 import { beginDrag } from '../lib/drag';
 import {
   baseName,
@@ -88,6 +95,7 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
   const mobile = useStore((state) => state.mobile);
   const clipboard = useStore((state) => state.clipboard);
   const titles = useStore((state) => state.titles);
+  const notes = useStore((state) => state.notes[notesKey(tab.id, side)]);
   const pane = tab[side];
   const { session } = tab;
   const remote = side === 'remote';
@@ -99,6 +107,8 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
   /** The pressed item was already selected: the click decides, unless a drag starts. */
   const undecided = useRef(false);
   const hold = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** Ctrl V was pressed, and the system has not given its clipboard yet. */
+  const pasting = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const all = useMemo(() => allEntries(pane), [pane.entries, pane.extra]);
   const hiddenCount = useMemo(() => all.filter((entry) => entry.hidden).length, [all]);
@@ -188,6 +198,7 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
     { label: t('newFolder'), run: () => create(tab.id, side, 'folder') },
     { label: t('newFile'), run: () => create(tab.id, side, 'file') },
     ...(clipboard ? [{ label: t('paste'), shortcut: 'Ctrl V', run: () => paste(tab.id, side) }] : []),
+    { label: t('pasteContent'), run: () => void pasteFromSystem(tab.id, side) },
   ];
 
   const folderMenu = (): Items => [
@@ -218,6 +229,8 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
     const link = one && linkOf(one);
     const allFiles = chosen.every((item) => !isFolder(item.entry));
     const outside = file && !mobile;
+    const zip = file && /\.zip$/i.test(file.entry.name) ? file : null;
+    const grows = file && remote && /log|\.(txt|out|err|csv)$/i.test(file.entry.name) ? file : null;
     return [
       { label: t(sendLabel), shortcut: 'Ctrl ⏎', run: () => transferSelection(page.id, bank) },
       ...(one ? [{ label: t(file ? 'view' : 'open'), shortcut: '⏎', run: () => void openEntry(one) }] : []),
@@ -231,6 +244,17 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
             { label: t('copyLink'), run: () => void copyPath(link) },
           ]
         : []),
+      null,
+      ...(allFiles
+        ? [{ label: t('phone'), run: () => openDialog({ kind: 'phone', items: chosen, into: null }) }]
+        : []),
+      ...(zip
+        ? [{ label: t('unpack'), run: () => unpack(zip) }]
+        : remote
+          ? [{ label: t('pack'), run: () => pack(chosen) }]
+          : []),
+      ...(grows ? [{ label: t('follow'), run: () => openDialog({ kind: 'follow', target: grows }) }] : []),
+      ...(one ? [{ label: t(noteOf(one) ? 'noteChange' : 'noteEdit'), run: () => askNote(one) }] : []),
       null,
       { label: t('copy'), shortcut: 'Ctrl C', run: () => take(chosen, false) },
       { label: t('cut'), shortcut: 'Ctrl X', run: () => take(chosen, true) },
@@ -350,7 +374,14 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
     else if (event.key === 'F5') void load(tab.id, side);
     else if (control && key === 'a') patch({ selected: new Set(rows.map((entry) => entry.name)) });
     else if (control && (key === 'c' || key === 'x')) take(chosen(), key === 'x');
-    else if (control && key === 'v') paste(tab.id, side);
+    else if (control && key === 'v') {
+      // The system answers with a paste event, which knows what was copied last. Not all of them do.
+      pasting.current = setTimeout(() => {
+        if (clipboard) paste(tab.id, side);
+        else void pasteFromSystem(tab.id, side);
+      }, 250);
+      return;
+    } else if (control && key === 'z') undoLast(tab.id, side);
     else if (control && key === 'h') patch({ hidden: !pane.hidden });
     else if (control && key === 'l') askPath();
     else if (event.key === 'Escape') patch({ selected: new Set(), filter: '' });
@@ -362,6 +393,17 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
       return;
     } else return;
     event.preventDefault();
+  };
+
+  const onPaste = (event: ClipboardEvent) => {
+    event.preventDefault();
+    clearTimeout(pasting.current);
+    const { files, items } = event.clipboardData;
+    const text = event.clipboardData.getData('text/plain');
+    // Something else was copied since, in another program: it is the one people expect.
+    const same = clipboard?.words == null || clipboard.words === text.replaceAll('\r\n', '\n');
+    if (clipboard && (same || items.length === 0)) paste(tab.id, side);
+    else pasteContent(tab.id, side, [...files], text);
   };
 
   // A finger scrolls, opens and picks; a mouse selects and drags.
@@ -573,6 +615,7 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
         aria-busy={pane.loading}
         onScroll={(event) => setScroll(event.currentTarget.scrollTop)}
         onKeyDown={onKeyDown}
+        onPaste={onPaste}
         onContextMenu={(event) => {
           patch({ selected: new Set() });
           showMenu(event);
@@ -624,6 +667,7 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
               const width = 100 / across;
               const folder = isFolder(entry);
               const title = titleOf(titles, pane.path, entry.name);
+              const note = notes?.[joinPath(side, pane.path, entry.name)];
               const kind = `${entry.hidden ? ' hidden-item' : ''}${pane.focus === entry.name ? ' at' : ''}`;
               return (
                 <div
@@ -664,6 +708,12 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
                       {(gallery && title) || entry.name}
                     </span>
                     {!gallery && title && <span className="title cut">{title}</span>}
+                    {!gallery && note && (
+                      <span className="note cut" title={note}>
+                        <Icon name="note" size={15} />
+                        <span className="cut">{note}</span>
+                      </span>
+                    )}
                     {!gallery && entry.target && <span className="to cut">{entry.target}</span>}
                     {!gallery && entry.hidden && entry.hidden !== 'dot' && (
                       <span className="tag">{t(`tag_${entry.hidden}` as Key)}</span>
