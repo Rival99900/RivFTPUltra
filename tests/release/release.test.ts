@@ -5,7 +5,7 @@ import { delimiter, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
 // @ts-expect-error The script of the workflows has no types.
-import { changes, fileName, latest } from '../../.github/scripts/release.mjs';
+import { altstore, changes, fileName, latest, plain, releaseNotes } from '../../.github/scripts/release.mjs';
 
 const run = promisify(execFile);
 const script = resolve('.github/scripts/release.mjs');
@@ -54,7 +54,9 @@ function github() {
   const root = mkdtempSync(join(tmpdir(), 'release-test-'));
   const home = join(root, 'github');
   mkdirSync(join(home, 'v0.0.9'), { recursive: true });
-  const older = { apps: [{ versions: [{ version: '0.0.9' }] }] };
+  const older = {
+    apps: [{ versions: [{ version: '0.0.9', buildVersion: '1', date: '2026-12-26T21:39:46.428Z' }] }],
+  };
   writeFileSync(join(home, 'v0.0.9/altstore-source.json'), JSON.stringify(older));
   mkdirSync(join(root, 'bin'));
   writeFileSync(join(root, 'bin/gh'), fakeGh);
@@ -78,6 +80,28 @@ it('finds the part of the changelog about one version', () => {
   expect(changes(text, '0.1')).toBeNull();
 });
 
+it('writes a source that SideStore and AltStore can read', () => {
+  const before = { apps: [{ versions: [{ version: '1.0.0', date: '2026-12-26T21:39:46.428Z' }] }] };
+  const news = '- **Bold** and `code`, <kbd>Ctrl</kbd>, [site](https://a.org)';
+  const source = altstore('1.1.0', news, Buffer.from('ipa'), before, new Date('2026-12-27T10:00:00Z'));
+  const [app] = source.apps;
+  // Their reader knows two shapes of dates: a date alone, or one without milliseconds.
+  const dates = app.versions.map((item: { date: string }) => item.date);
+  expect(dates).toEqual(['2026-12-27', '2026-12-26']);
+  expect(app.versions[0].localizedDescription).toBe('• Bold and code, Ctrl, site');
+  expect(app.versions[0].size).toBe(3);
+  for (const key of ['name', 'bundleIdentifier', 'developerName', 'localizedDescription', 'iconURL'])
+    expect(app, key).toHaveProperty(key);
+  expect(plain('## Title')).toBe('Title');
+});
+
+it('gives the source to each store of the iPhone', () => {
+  const notes = releaseNotes('1.1.0', 'New.', []);
+  const source = 'https://github.com/Rival99900/RivFTPUltra/releases/latest/download/altstore-source.json';
+  for (const store of ['sidestore', 'altstore', 'feather', 'livecontainer'])
+    expect(notes).toContain(`https://altdirect.app/?url=${encodeURIComponent(source)}&r=${store}`);
+});
+
 it('gives both kinds of Macs the same file', () => {
   const list = latest('1.0.0', '', { [fileName('1.0.0', 'macOS-update.app.tar.gz')]: 'signed' });
   expect(Object.keys(list.platforms)).toEqual(['darwin-x86_64', 'darwin-aarch64']);
@@ -93,23 +117,36 @@ it('publishes the first platform alone, then the others as they come', { timeout
 
   // Two platforms end at the same moment, and both are in the list of the updates.
   await Promise.all([
-    publish('windows', ['Windows-Setup.exe', 'Windows-Setup.exe.sig', 'Windows-Portable.exe']),
+    publish('windows', [
+      'Windows-Setup.exe',
+      'Windows-Setup.exe.sig',
+      'Windows-Portable.exe',
+      'Windows-Portable.exe.sig',
+    ]),
     publish('mac', ['macOS.dmg', 'macOS-update.app.tar.gz', 'macOS-update.app.tar.gz.sig']),
   ]);
   const { platforms } = JSON.parse(read('latest.json'));
-  expect(Object.keys(platforms).sort()).toEqual(['darwin-aarch64', 'darwin-x86_64', 'windows-x86_64']);
+  expect(Object.keys(platforms).sort()).toEqual([
+    'darwin-aarch64',
+    'darwin-x86_64',
+    'windows-x86_64',
+    'windows-x86_64-portable',
+  ]);
   expect(platforms['windows-x86_64'].signature).toBe('content of Windows-Setup.exe.sig');
 
   await publish('ios', ['iPhone-iPad.ipa']);
   const { versions } = JSON.parse(read('altstore-source.json')).apps[0];
   expect(versions.map((item: { version: string }) => item.version)).toEqual([version, '0.0.9']);
+  expect(versions[1]).toEqual({ version: '0.0.9', date: '2026-12-26' });
   expect(versions[0].size).toBe('content of iPhone-iPad.ipa'.length);
 
   const last = await publish('linux', [
     'Linux.AppImage',
     'Linux.AppImage.sig',
     'Ubuntu-Debian-Chromebook-x64.deb',
+    'Ubuntu-Debian-Chromebook-x64.deb.sig',
     'Chromebook-RaspberryPi-arm64.deb',
+    'Chromebook-RaspberryPi-arm64.deb.sig',
   ]);
   expect(last).toContain('The release is complete.');
   expect(read('notes')).not.toContain('still being built');
@@ -120,6 +157,6 @@ it('publishes the first platform alone, then the others as they come', { timeout
   expect(has(fileName(version, 'Windows-Setup.exe.sig'))).toBe(false);
   await publish('android', ['Android.apk']);
   const kept = JSON.parse(read('latest.json')).platforms;
-  expect(Object.keys(kept)).toHaveLength(4);
+  expect(Object.keys(kept)).toHaveLength(7);
   expect(kept['windows-x86_64'].signature).toBe('content of Windows-Setup.exe.sig');
 });

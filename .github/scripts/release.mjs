@@ -2,6 +2,7 @@
 // Everything a release needs, one step at a time:
 //   check                  the versions, the changelog and the secrets agree with TAG
 //   collect <name> <path>  puts a built file (or the one of a folder) in out/, with its public name
+//   sign                   signs the files of out/ that installed copies download, when Tauri did not
 //   tidy                   once every platform is there, removes the files that only served to publish
 //   publish                adds out/ to the release of TAG, without waiting for the other platforms
 import { spawnSync } from 'node:child_process';
@@ -32,9 +33,22 @@ export const downloads = [
 /** The files that installed copies download to replace themselves. */
 const updaters = {
   'Windows-Setup.exe': ['windows-x86_64'],
+  'Windows-Portable.exe': ['windows-x86_64-portable'],
   'Linux.AppImage': ['linux-x86_64'],
+  'Ubuntu-Debian-Chromebook-x64.deb': ['linux-x86_64-deb'],
+  'Chromebook-RaspberryPi-arm64.deb': ['linux-aarch64-deb'],
   'macOS-update.app.tar.gz': ['darwin-x86_64', 'darwin-aarch64'],
 };
+
+/** The page that opens a store of the iPhone and gives it our source. */
+const stores = [
+  ['SideStore', 'sidestore'],
+  ['AltStore Classic', 'altstore'],
+  ['Feather', 'feather'],
+  ['LiveContainer', 'livecontainer'],
+];
+const addTo = (id) =>
+  `https://altdirect.app/?url=${encodeURIComponent(`${SITE}/releases/latest/download/altstore-source.json`)}&r=${id}`;
 
 const signed = (names, end) => names.some((name) => name.endsWith(`-${end}.sig`));
 const version = () => JSON.parse(readFileSync('package.json', 'utf8')).version;
@@ -65,7 +79,7 @@ export function releaseNotes(number, news, names) {
     '| --- | --- |',
     ...rows,
     '',
-    `iPhone and iPad: add this source to SideStore or AltStore, and the updates follow. \`${SITE}/releases/latest/download/altstore-source.json\``,
+    `iPhone and iPad: add the app to ${stores.map(([name, id]) => `[${name}](${addTo(id)})`).join(', ')}, and the updates follow.`,
     '',
     `How to install on each system: [README](${SITE}#install), [en français](${SITE}/blob/main/README.fr.md#installer).`,
   ].join('\n');
@@ -81,19 +95,36 @@ export function latest(number, notes, signatures, date = new Date()) {
   return { version: number, notes, pub_date: date.toISOString(), platforms };
 }
 
-/** The source that SideStore and AltStore read, with the versions before this one. */
+/** The words alone: SideStore and AltStore do not read Markdown. */
+export const plain = (text) =>
+  text
+    .replace(/<[^>]+>/g, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/^#+ /gm, '')
+    .replace(/^- /gm, '• ')
+    .replace(/\*\*|`/g, '');
+
+/** `2026-12-27`. AltStore and SideStore refuse a whole source for a date with milliseconds. */
+const day = (date) => new Date(date).toISOString().slice(0, 10);
+
+/** The source that SideStore, AltStore, Feather and LiveContainer read, with the versions before this one. */
 export function altstore(number, news, file, before, date = new Date()) {
   const entry = {
     version: number,
-    buildVersion: number,
-    date: date.toISOString(),
-    localizedDescription: news,
+    date: day(date),
+    localizedDescription: plain(news),
     downloadURL: link(number, 'iPhone-iPad.ipa'),
     size: file.length,
     sha256: createHash('sha256').update(file).digest('hex'),
     minOSVersion: '15.0',
   };
-  const older = before?.apps?.[0]?.versions?.filter((item) => item.version !== number) ?? [];
+  const older = (before?.apps?.[0]?.versions ?? [])
+    .filter((item) => item.version !== number)
+    .map(({ buildVersion: _, ...item }) => ({
+      ...item,
+      ...(item.date && { date: day(item.date) }),
+      ...(item.localizedDescription && { localizedDescription: plain(item.localizedDescription) }),
+    }));
   const icon = `https://raw.githubusercontent.com/${REPOSITORY}/main/src-tauri/icons/icon.png`;
   return {
     name: 'RivFTPUltra',
@@ -138,8 +169,8 @@ function check() {
   const problems = [];
   const cargo = readFileSync('Cargo.toml', 'utf8').match(/^version = "(.+)"$/m)?.[1];
   if (cargo !== number) problems.push(`Cargo.toml says ${cargo}, package.json says ${number}`);
-  if (!changes(readFileSync('CHANGELOG.md', 'utf8'), number))
-    problems.push(`CHANGELOG.md has no "## ${number}"`);
+  for (const file of ['CHANGELOG.md', 'CHANGELOG.fr.md'])
+    if (!changes(readFileSync(file, 'utf8'), number)) problems.push(`${file} has no "## ${number}"`);
   if (TAG) {
     if (TAG !== `v${number}`) problems.push(`The tag ${TAG} does not match the version ${number}`);
     const secrets = ['TAURI_SIGNING_PRIVATE_KEY', 'TAURI_SIGNING_PRIVATE_KEY_PASSWORD'];
@@ -167,6 +198,21 @@ function collect(end, path) {
   console.log(`${target}, ${size}`);
   if (process.env.GITHUB_STEP_SUMMARY)
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- ${fileName(version(), end)}, ${size}\n`);
+}
+
+/** Installed copies only accept files signed with our key. Tauri signs some of them by itself. */
+function sign() {
+  if (!process.env.TAURI_SIGNING_PRIVATE_KEY) return console.log('No key: nothing is signed.');
+  for (const end of Object.keys(updaters)) {
+    const file = join(OUT, fileName(version(), end));
+    if (!existsSync(file) || existsSync(`${file}.sig`)) continue;
+    const run = spawnSync('npx', ['tauri', 'signer', 'sign', file], {
+      encoding: 'utf8',
+      shell: process.platform === 'win32',
+    });
+    if (run.status !== 0 || !existsSync(`${file}.sig`)) stop(`${file} was not signed: ${run.stderr}`);
+    console.log(`${file} is signed`);
+  }
 }
 
 const pause = (seconds) =>
@@ -298,6 +344,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const [step, ...args] = process.argv.slice(2);
   if (step === 'check') check();
   else if (step === 'collect') collect(args[0], args[1]);
+  else if (step === 'sign') sign();
   else if (step === 'publish') await publish();
   else if (step === 'tidy') await tidy();
   else stop(`Unknown step ${step}`);
