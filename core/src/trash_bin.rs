@@ -1,9 +1,12 @@
 //! Servers have no recycle bin, so the app brings one: a hidden folder in the home of the
 //! account. Deleting becomes moving, which is instant and can be undone.
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
+use crate::local::free_name;
 use crate::model::{base_name, join, parent};
 use crate::remote::{Progress, Remote};
 
@@ -59,8 +62,15 @@ pub async fn put(remote: &mut Remote, bin: &str, paths: &[String]) -> Result<Vec
     }
     remote.make_dir(&day).await.map_err(refuse)?;
     let mut moved = Vec::new();
+    let mut names = HashSet::new();
     for path in paths {
-        let to = join(&day, base_name(path));
+        // Two files from two folders can have the same name: one would erase the other.
+        let mut name = base_name(path).to_owned();
+        if names.contains(&name) {
+            name = free_name(&name, |other| names.contains(other));
+        }
+        let to = join(&day, &name);
+        names.insert(name);
         if let Err(error) = remote.rename(path, &to).await {
             // All or nothing: what was already moved goes back.
             for item in &moved {

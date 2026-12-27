@@ -16,9 +16,10 @@ use crate::error::{Error, Result};
 use crate::model::{Entry, Kind, Profile};
 use crate::remote::{Progress, Trust};
 use crate::session::Session;
+use crate::share::{self, Offer, Place};
 use crate::store::Store;
 use crate::transfers::{Choice, Ends, Item, State, Transfers, Way};
-use crate::{console, filezilla, local, nearby, reveal, sfo, sshconfig, tools, trash_bin};
+use crate::{bundle, console, filezilla, insight, local, nearby, photos, reveal, sfo, sshconfig, tools, trash_bin};
 
 /// Sends an event to the interface.
 pub type Events = Arc<dyn Fn(&str, Value) + Send + Sync>;
@@ -33,6 +34,8 @@ pub struct App {
     connecting: AsyncMutex<()>,
     transfers: Arc<Transfers>,
     tasks: Mutex<HashMap<String, Progress>>,
+    /// The pages open for a phone.
+    shares: Mutex<HashMap<String, tokio_util::sync::CancellationToken>>,
     /// Folders sent as they change, and files open in another program.
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     watches: Mutex<HashMap<String, crate::watch::Watch>>,
@@ -72,6 +75,7 @@ impl App {
             connecting: AsyncMutex::default(),
             transfers,
             tasks: Mutex::default(),
+            shares: Mutex::default(),
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             watches: Mutex::default(),
             events,
@@ -93,6 +97,7 @@ impl App {
         let limit = settings["speedLimit"].as_f64().unwrap_or(0.0).max(0.0);
         self.transfers.throttle.limit.store((limit * 1_048_576.0) as u64, Relaxed);
         self.transfers.verify.store(settings["verify"].as_bool().unwrap_or(false), Relaxed);
+        self.transfers.skip_junk.store(settings["skipJunk"].as_bool().unwrap_or(false), Relaxed);
     }
 
     /// In the order they were opened, which is the order of the pages.
@@ -134,6 +139,12 @@ impl App {
                 let settings: Value = field(args, "settings")?;
                 self.apply(&settings);
                 self.store.save_settings(&settings).map(|()| Value::Null)
+            }
+
+            "memo.load" => self.store.memo(&text(args, "name")?),
+            "memo.save" => {
+                let value: Value = field(args, "value")?;
+                self.store.save_memo(&text(args, "name")?, &value).map(|()| Value::Null)
             }
 
             // ---------------------------------------------------------- saved servers
@@ -266,7 +277,25 @@ impl App {
                 Ok(json!(found?))
             }
             "task.deepLook" | "task.search" | "task.usage" | "task.delete" | "task.compare" | "task.measure"
-            | "task.fingerprint" | "task.spots" | "task.rights" => self.task(name, args).await,
+            | "task.fingerprint" | "task.spots" | "task.rights" | "task.photo" | "task.changes" | "task.recent"
+            | "task.health" | "task.twins" | "task.follow" | "task.pack" | "task.unpack" => {
+                Box::pin(self.task(name, args)).await
+            }
+            "photo.list" => Ok(json!(self.album(&*self.session(args)?).list())),
+            "photo.delete" => self.album(&*self.session(args)?).delete(&text(args, "id")?).map(|()| Value::Null),
+            "local.unpack" => {
+                let path: PathBuf = field(args, "path")?;
+                blocking(move || bundle::unpack_here(&path)).await
+            }
+
+            // ---------------------------------------------------------- with a phone
+            "share.start" => Box::pin(self.share(args)).await,
+            "share.stop" => {
+                if let Some(stop) = self.shares.lock().unwrap().remove(&text(args, "id")?) {
+                    stop.cancel();
+                }
+                Ok(Value::Null)
+            }
             "local.measure" => {
                 let paths: Vec<PathBuf> = field(args, "paths")?;
                 blocking(move || Ok(tools::measure_here(&paths))).await
@@ -331,6 +360,9 @@ impl App {
                 self.watches.lock().unwrap().remove(&text(args, "id")?);
                 Ok(Value::Null)
             }
+
+            // What was copied in another program, saved as a file.
+            "clip.save" => self.save_clip(args).await,
 
             // ---------------------------------------------------------- this computer
             "local.list" => {
@@ -565,6 +597,7 @@ impl App {
         }
     }
 
+    /// The jobs are boxed: together they would fill the memory that a thread gives to its functions.
     async fn run_task(
         &self,
         name: &str,
@@ -582,37 +615,61 @@ impl App {
                 let mut tell = tell;
                 let step = |at: usize, of: usize| tell(json!({ "at": at, "of": of }));
                 let on_console = session.profile.looks_like_console();
-                reveal::look(&mut remote, path, &extra.unwrap_or_default(), on_console, progress, step)
+                Box::pin(reveal::look(&mut remote, path, &extra.unwrap_or_default(), on_console, progress, step))
                     .await
                     .map(|found| json!(found))
             }
             "task.search" => {
                 let query: tools::Query = serde_json::from_value(args.clone())?;
-                tools::search(&mut remote, path, &query, progress, tell).await
+                Box::pin(tools::search(&mut remote, path, &query, progress, tell)).await
             }
-            "task.spots" => console::spots(&mut remote).await.map(|spots| json!(spots)),
-            "task.fingerprint" => tools::fingerprint(&mut remote, path, progress, tell).await.map(Value::from),
+            "task.spots" => Box::pin(console::spots(&mut remote)).await.map(|spots| json!(spots)),
+            "task.fingerprint" => {
+                Box::pin(tools::fingerprint(&mut remote, path, progress, tell)).await.map(Value::from)
+            }
             "task.rights" => {
                 let targets: Vec<Target> = field(args, "targets")?;
                 let targets: Vec<_> = targets.into_iter().map(|target| (target.path, target.kind)).collect();
                 let (mode, reach) = (field(args, "mode")?, field(args, "reach")?);
-                tools::set_rights(&mut remote, &targets, mode, reach, progress, tell).await
+                Box::pin(tools::set_rights(&mut remote, &targets, mode, reach, progress, tell)).await
             }
             "task.measure" => {
                 let targets: Vec<Target> = field(args, "targets")?;
                 let targets: Vec<_> = targets.into_iter().map(|target| (target.path, target.kind)).collect();
-                tools::measure(&mut remote, &targets, progress, tell).await
+                Box::pin(tools::measure(&mut remote, &targets, progress, tell)).await
             }
-            "task.usage" => tools::usage(&mut remote, path, progress, tell).await,
+            "task.photo" => {
+                Box::pin(self.album(session).take(&mut remote, path, progress, tell)).await.map(|about| json!(about))
+            }
+            "task.changes" => {
+                Box::pin(self.album(session).compare(&mut remote, &text(args, "id")?, progress, tell)).await
+            }
+            "task.recent" => Box::pin(insight::recent(&mut remote, path, field(args, "since")?, progress, tell)).await,
+            "task.health" => {
+                let console = session.profile.looks_like_console();
+                Box::pin(insight::health(&mut remote, path, console, progress, tell)).await
+            }
+            "task.twins" => Box::pin(insight::twins(&mut remote, path, progress, tell)).await,
+            "task.follow" => {
+                Box::pin(insight::follow(&mut remote, path, Duration::from_millis(1500), progress, tell)).await
+            }
+            "task.pack" => {
+                let targets: Vec<Target> = field(args, "targets")?;
+                let targets: Vec<_> = targets.into_iter().map(|target| (target.path, target.kind)).collect();
+                let into: PathBuf = field(args, "into")?;
+                Box::pin(bundle::pack(&mut remote, &targets, &into, &text(args, "name")?, progress, tell)).await
+            }
+            "task.unpack" => Box::pin(bundle::unpack(&mut remote, path, progress, tell)).await,
+            "task.usage" => Box::pin(tools::usage(&mut remote, path, progress, tell)).await,
             "task.delete" => {
                 let targets: Vec<Target> = field(args, "targets")?;
                 let targets: Vec<_> = targets.into_iter().map(|target| (target.path, target.kind)).collect();
-                tools::delete(&mut remote, &targets, progress, tell).await
+                Box::pin(tools::delete(&mut remote, &targets, progress, tell)).await
             }
             _ => {
                 let folder: PathBuf = field(args, "local")?;
                 let here = blocking(move || tools::local_tree(&folder)).await?;
-                let there = tools::remote_tree(&mut remote, path, progress, tell).await;
+                let there = Box::pin(tools::remote_tree(&mut remote, path, progress, tell)).await;
                 there.map(|there| {
                     let (found, same) = tools::differences(&here, &there);
                     json!({ "items": found, "same": same })
@@ -623,6 +680,87 @@ impl App {
             session.give_back(remote);
         }
         result
+    }
+
+    /// The photos of the folders of this server, for this account.
+    fn album(&self, session: &Session) -> photos::Album {
+        let profile = &session.profile;
+        photos::Album::new(self.store.dir(), &format!("{}@{}", profile.user, profile.address()))
+    }
+
+    /// Opens a page for a phone of the same network.
+    async fn share(&self, args: &Value) -> Result<Value> {
+        #[derive(Deserialize)]
+        struct Shared {
+            session: Option<String>,
+            path: String,
+            #[serde(default)]
+            size: u64,
+        }
+        let place = |item: &Shared| match &item.session {
+            Some(id) => Ok(Place::There(self.session_by_id(id.clone())?, item.path.clone())),
+            None => Ok::<_, Error>(Place::Here(PathBuf::from(&item.path))),
+        };
+        let (items, into): (Vec<Shared>, Option<Shared>) = (field(args, "items")?, field(args, "into")?);
+        let mut files = Vec::new();
+        for item in &items {
+            let name = match &item.session {
+                Some(_) => crate::model::base_name(&item.path).to_owned(),
+                None => Path::new(&item.path).file_name().unwrap_or_default().to_string_lossy().into_owned(),
+            };
+            // The size is read again: the page announces it, and it must be exact.
+            let size = match place(item)? {
+                Place::Here(path) => std::fs::metadata(path)?.len(),
+                Place::There(session, path) => {
+                    let found = session.run(|remote| Box::pin(async move { remote.stat(&path).await })).await?;
+                    found.map_or(item.size, |entry| entry.size)
+                }
+            };
+            files.push((name, size, place(item)?));
+        }
+        let offer = Offer { files, into: into.as_ref().map(place).transpose()?, words: field(args, "words")? };
+        let id = text(args, "id")?;
+        let stop = tokio_util::sync::CancellationToken::new();
+        let (events, name) = (self.events.clone(), id.clone());
+        let tell = move |mut news: Value| {
+            news["id"] = name.as_str().into();
+            events("share", news);
+        };
+        // The tests have no home network.
+        let ip = match std::env::var("RIVFTP_SHARE_IP") {
+            Ok(ip) => ip.parse().map_err(|_| Error::new("no_network", ip))?,
+            Err(_) => share::my_address()?,
+        };
+        let page = share::open(offer, ip, stop.clone(), tell).await?;
+        self.shares.lock().unwrap().insert(id, stop);
+        Ok(page)
+    }
+
+    async fn save_clip(&self, args: &Value) -> Result<Value> {
+        let (path, data): (String, String) = (text(args, "path")?, field(args, "base64")?);
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(data)
+            .map_err(|error| Error::new("bad_request", error.to_string()))?;
+        let side: Option<String> = field(args, "session")?;
+        if side.is_none() {
+            return blocking(move || {
+                use std::io::Write;
+                std::fs::File::create_new(path)?.write_all(&bytes)?;
+                Ok(Value::Null)
+            })
+            .await;
+        }
+        self.session(args)?
+            .run(|remote| {
+                Box::pin(async move {
+                    if remote.stat(&path).await?.is_some() {
+                        return Err(Error::new("exists", path));
+                    }
+                    remote.upload(&path, 0, &mut &bytes[..], &Progress::default()).await?;
+                    Ok(Value::Null)
+                })
+            })
+            .await
     }
 
     async fn read(&self, args: &Value) -> Result<Value> {
@@ -907,6 +1045,7 @@ impl App {
     pub async fn shut_down(&self) {
         // Copies opened in other programs are not left behind.
         std::fs::remove_dir_all(self.store.dir().join("open")).ok();
+        self.shares.lock().unwrap().drain().for_each(|(_, stop)| stop.cancel());
         let sessions: Vec<_> = self.sessions.lock().unwrap().drain().map(|(_, session)| session).collect();
         for session in sessions {
             let _ = tokio::time::timeout(Duration::from_secs(2), session.close()).await;

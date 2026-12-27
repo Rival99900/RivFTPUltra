@@ -149,6 +149,8 @@ pub struct Transfers {
     pub throttle: Arc<Throttle>,
     /// Compare the content after each transfer, when the server can.
     pub verify: AtomicBool,
+    /// Leave behind what systems scatter in folders, such as `Thumbs.db`.
+    pub skip_junk: AtomicBool,
 }
 
 impl Transfers {
@@ -160,6 +162,7 @@ impl Transfers {
             events,
             throttle: Arc::default(),
             verify: AtomicBool::new(false),
+            skip_junk: AtomicBool::new(false),
         })
     }
 
@@ -290,6 +293,8 @@ impl Transfers {
         into: String,
         choice: Choice,
     ) -> Result<usize> {
+        // A file that was chosen by hand always goes.
+        let chosen: HashSet<String> = items.iter().map(|item| base_name(&item.path).to_owned()).collect();
         let mut remote = ends.session.borrow().await?;
         let trips = match (way, &ends.source) {
             (Way::Download, _) => plan_downloads(&mut remote, items, PathBuf::from(into)).await,
@@ -311,7 +316,13 @@ impl Transfers {
             (Way::Relay, None) => Err(Error::new("bad_request", "source")),
         };
         ends.session.give_back(remote);
-        let trips = trips?;
+        let mut trips = trips?;
+        if self.skip_junk.load(Ordering::Relaxed) {
+            trips.retain(|trip| {
+                let name = base_name(&trip.remote);
+                !crate::insight::is_junk(name) || chosen.contains(name)
+            });
+        }
         let count = trips.len();
         for trip in trips {
             self.launch(&ends, trip, choice);

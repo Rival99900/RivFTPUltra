@@ -986,3 +986,190 @@ async fn a_server_that_was_used_can_still_be_changed() {
     assert_eq!(answer["profile"]["lastUsed"], 1_798_299_422);
     assert_eq!(answer["profile"]["bookmarks"], json!(["/public_html"]));
 }
+
+/// A small site, made through the server so that its account owns everything.
+async fn small_site(bench: &Bench, session: &str, dir: &str, files: &[(&str, &str)]) {
+    for (path, text) in files {
+        let mut folder = dir.to_owned();
+        let parts: Vec<&str> = path.split('/').collect();
+        for part in &parts[..parts.len() - 1] {
+            folder = format!("{folder}/{part}");
+            bench.try_call("remote.mkdir", json!({ "session": session, "path": folder })).await.ok();
+        }
+        use base64::Engine;
+        let base64 = base64::engine::general_purpose::STANDARD.encode(text);
+        bench.call("clip.save", json!({ "session": session, "path": format!("{dir}/{path}"), "base64": base64 })).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_photo_tells_what_changed() {
+    let bench = Bench::new();
+    for server in [VSFTPD, OPENSSH] {
+        let session = bench.connect(server).await;
+        let (dir, _) = server.work("photo");
+        small_site(&bench, &session, &dir, &[("index.html", "one"), ("img/a.png", "a"), ("old/b.txt", "b")]).await;
+        let args = json!({ "session": session, "task": "t", "path": dir });
+        let photo = bench.call("task.photo", args).await;
+        assert_eq!((&photo["files"], &photo["folders"], &photo["size"]), (&json!(3), &json!(2), &json!(5)), "{photo}");
+        assert_eq!(bench.call("photo.list", json!({ "session": session })).await, json!([photo]));
+
+        let gone = json!([{ "path": format!("{dir}/old"), "kind": "dir" }]);
+        bench.call("task.delete", json!({ "session": session, "task": "t", "path": dir, "targets": gone })).await;
+        let write = json!({ "session": session, "path": format!("{dir}/index.html"), "text": "longer", "encoding": "utf-8", "crlf": false, "force": true });
+        bench.call("file.write", write).await;
+        small_site(&bench, &session, &dir, &[("new/c.txt", "c")]).await;
+
+        let args = json!({ "session": session, "task": "t", "path": dir, "id": photo["id"] });
+        let found = bench.call("task.changes", args).await;
+        let paths =
+            |name: &str| found[name].as_array().unwrap().iter().map(|item| item["path"].clone()).collect::<Vec<_>>();
+        assert_eq!(paths("added"), [format!("{dir}/new")], "{found}");
+        assert_eq!(paths("changed"), [format!("{dir}/index.html")], "{found}");
+        assert_eq!(paths("gone"), [format!("{dir}/old")], "{found}");
+        bench.call("photo.delete", json!({ "session": session, "id": photo["id"] })).await;
+        assert_eq!(bench.call("photo.list", json!({ "session": session })).await, json!([]));
+        bench.call("session.close", json!({ "session": session })).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn recent_files_twins_and_the_check_up() {
+    let bench = Bench::new();
+    for server in [VSFTPD, OPENSSH] {
+        let session = bench.connect(server).await;
+        let (dir, disk) = server.work("insight");
+        let files = [
+            ("a.txt", "same words"),
+            ("copy/a.txt", "same words"),
+            ("b.txt", "same w0rds"),
+            (".env", "KEY=1"),
+            ("dump.sql", "x"),
+        ];
+        small_site(&bench, &session, &dir, &files).await;
+        std::fs::File::options()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(disk.join("ancient.txt"))
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000))
+            .unwrap();
+
+        let task = |name: &'static str, more: Value| {
+            let mut args = json!({ "session": session, "task": "t", "path": dir });
+            args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            bench.call(name, args)
+        };
+        let recent = task("task.recent", json!({ "since": rivftp_core::time::now() - 3 * 86_400 })).await;
+        assert_eq!(recent["count"], 5, "{recent}");
+        let twins = task("task.twins", json!({})).await;
+        assert_eq!(twins["wasted"], 10, "{twins}");
+        assert_eq!(twins["groups"][0]["items"].as_array().unwrap().len(), 2);
+        assert_eq!(twins["groups"][0]["sure"], true);
+        // Both have the same name: in the bin, one must not take the place of the other.
+        let paths = [format!("{dir}/a.txt"), format!("{dir}/copy/a.txt")];
+        let moved = bench.call("trash.put", json!({ "session": session, "paths": paths })).await;
+        assert!(!disk.join("a.txt").exists() && !disk.join("copy/a.txt").exists());
+        bench.call("trash.restore", json!({ "session": session, "items": moved })).await;
+        assert!(disk.join("a.txt").exists() && disk.join("copy/a.txt").exists());
+        let health = task("task.health", json!({})).await;
+        assert_eq!(health["found"]["secrets"]["items"][0]["entry"]["name"], ".env", "{health}");
+        assert_eq!(health["found"]["databases"]["count"], 1);
+        assert_eq!(health["files"], 6);
+        bench.call("session.close", json!({ "session": session })).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_zip_leaves_and_arrives_in_one_piece() {
+    let bench = Bench::new();
+    for server in [VSFTPD, OPENSSH] {
+        let session = bench.connect(server).await;
+        let (dir, disk) = server.work("zip");
+        small_site(&bench, &session, &dir, &[("site/é.txt", "accent"), ("site/in/b.txt", "deep"), ("c.txt", "c")])
+            .await;
+        let targets = json!([{ "path": format!("{dir}/site"), "kind": "dir" }, { "path": format!("{dir}/c.txt"), "kind": "file" }]);
+        let args = json!({ "session": session, "task": "t", "path": dir, "targets": targets, "into": bench.dir.path(), "name": "all.zip" });
+        let packed = bench.call("task.pack", args).await;
+        assert_eq!(packed["files"], 3, "{packed}");
+        let zip = bench.dir.path().join(packed["name"].as_str().unwrap());
+
+        // Opened here, then sent back and opened on the server.
+        let here = bench.call("local.unpack", json!({ "path": zip })).await;
+        let folder = bench.dir.path().join(here["name"].as_str().unwrap());
+        assert_eq!(std::fs::read_to_string(folder.join("site/é.txt")).unwrap(), "accent");
+        let items = json!([{ "path": zip, "kind": "file" }]);
+        bench.call("transfer.start", json!({ "session": session, "way": "upload", "items": items, "into": dir })).await;
+        bench.settle().await;
+        let path = format!("{dir}/{}", zip.file_name().unwrap().to_string_lossy());
+        let there = bench.call("task.unpack", json!({ "session": session, "task": "t", "path": path })).await;
+        assert_eq!((&there["files"], &there["refused"]), (&json!(3), &json!(0)), "{there}");
+        let root = disk.join(there["name"].as_str().unwrap());
+        assert_eq!(std::fs::read_to_string(root.join("site/in/b.txt")).unwrap(), "deep");
+        assert_eq!(std::fs::read_to_string(root.join("site/é.txt")).unwrap(), "accent");
+        bench.call("session.close", json!({ "session": session })).await;
+        std::fs::remove_file(zip).unwrap();
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_growing_file_is_followed() {
+    let bench = Bench::new();
+    let session = bench.connect(VSFTPD).await;
+    let (dir, disk) = VSFTPD.work("follow");
+    small_site(&bench, &session, &dir, &[("log.txt", "first\n")]).await;
+    let app = bench.app.clone();
+    let args = json!({ "session": session, "task": "live", "path": format!("{dir}/log.txt") });
+    let running = tokio::spawn(async move { app.call("task.follow", args).await });
+    let told = |bench: &Bench| {
+        let events = bench.log.lock().unwrap();
+        let news = events.iter().filter(|(name, data)| name == "task" && data["task"] == "live");
+        news.filter_map(|(_, data)| data["text"].as_str().map(str::to_owned)).collect::<String>()
+    };
+    for words in ["first\n", "first\nsecond é\n"] {
+        for _ in 0..100 {
+            if told(&bench) == words {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert_eq!(told(&bench), words);
+        use std::io::Write;
+        std::fs::File::options()
+            .append(true)
+            .open(disk.join("log.txt"))
+            .unwrap()
+            .write_all("second é\n".as_bytes())
+            .ok();
+    }
+    bench.call("task.cancel", json!({ "task": "live" })).await;
+    assert!(running.await.unwrap().is_ok());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn junk_stays_behind_unless_it_was_chosen() {
+    let bench = Bench::new();
+    let session = bench.connect(OPENSSH).await;
+    let (dir, disk) = OPENSSH.work("junk");
+    let folder = bench.dir.path().join("photos");
+    std::fs::create_dir(&folder).unwrap();
+    for name in ["a.jpg", "Thumbs.db", ".DS_Store"] {
+        std::fs::write(folder.join(name), "x").unwrap();
+    }
+    bench.call("settings.save", json!({ "settings": { "skipJunk": true } })).await;
+    let send = |path: std::path::PathBuf, kind: &'static str| {
+        let args =
+            json!({ "session": session, "way": "upload", "items": [{ "path": path, "kind": kind }], "into": dir });
+        bench.call("transfer.start", args)
+    };
+    assert_eq!(send(folder.clone(), "dir").await, 1);
+    assert_eq!(send(folder.join("Thumbs.db"), "file").await, 1);
+    bench.settle().await;
+    assert!(
+        disk.join("photos/a.jpg").exists()
+            && !disk.join("photos/Thumbs.db").exists()
+            && disk.join("Thumbs.db").exists()
+    );
+}

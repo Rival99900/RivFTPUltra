@@ -158,6 +158,22 @@ impl Store {
         write(&self.dir.join("titles.json"), titles)
     }
 
+    /// What the interface keeps for itself, by a name that is known in advance.
+    pub fn memo(&self, name: &str) -> Result<Value> {
+        Ok(load(&self.memo_file(name)?).unwrap_or(Value::Null))
+    }
+
+    pub fn save_memo(&self, name: &str, value: &Value) -> Result<()> {
+        write(&self.memo_file(name)?, value)
+    }
+
+    fn memo_file(&self, name: &str) -> Result<PathBuf> {
+        match name {
+            "notes" | "journal" | "tasks" => Ok(self.dir.join(format!("{name}.json"))),
+            _ => Err(Error::new("bad_request", name)),
+        }
+    }
+
     pub fn settings(&self) -> Value {
         load(&self.dir.join("settings.json")).unwrap_or_else(|| json!({}))
     }

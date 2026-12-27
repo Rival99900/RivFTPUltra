@@ -2,20 +2,24 @@
 //! development bridge both talk to it through [`api::App::call`] and an event callback.
 
 pub mod api;
+pub mod bundle;
 pub mod console;
 pub mod error;
 pub mod filezilla;
 pub mod ftp;
+pub mod insight;
 pub mod listing;
 pub mod local;
 pub mod model;
 pub mod names;
 pub mod nearby;
+pub mod photos;
 pub mod remote;
 pub mod reveal;
 pub mod session;
 pub mod sfo;
 pub mod sftp;
+pub mod share;
 pub mod sshconfig;
 pub mod store;
 pub mod time;
