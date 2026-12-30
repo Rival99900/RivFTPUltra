@@ -64,10 +64,9 @@ pub async fn pack(
     if taken(&name) {
         name = free_name(&name, taken);
     }
-    // The real name only comes at the end: half an archive looks like a whole one.
-    let draft = into.join(format!("{name}.rivpart"));
+    let draft = into.join(&name);
     let result = async {
-        let mut zip = ZipWriter::new(File::create(&draft)?);
+        let mut zip = ZipWriter::new(File::create_new(&draft)?);
         for folder in &folders {
             zip.add_directory(folder.as_str(), SimpleFileOptions::default()).map_err(broken)?;
         }
@@ -104,7 +103,6 @@ pub async fn pack(
         std::fs::remove_file(&draft).ok();
         return Err(error);
     }
-    std::fs::rename(&draft, into.join(&name))?;
     Ok(json!({ "name": name, "files": files.len() }))
 }
 

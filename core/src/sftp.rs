@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures::stream::{FuturesOrdered, StreamExt};
+use russh::ChannelMsg;
 use russh::client::{self, AuthResult, Handle, KeyboardInteractiveAuthResponse};
 use russh::keys::{HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate, load_secret_key};
 use russh_sftp::client::RawSftpSession;
@@ -25,7 +26,7 @@ const BLOCK: usize = 32 * 1024;
 const IN_FLIGHT: usize = 64;
 const CONNECT: Duration = Duration::from_secs(20);
 
-struct Keys {
+pub struct Keys {
     trusted: Option<String>,
     seen: Arc<Mutex<Value>>,
 }
@@ -81,7 +82,7 @@ impl From<SftpError> for Error {
     }
 }
 
-fn ssh_error(error: &russh::Error) -> Error {
+pub fn ssh_error(error: &russh::Error) -> Error {
     match error {
         russh::Error::IO(io) => Error { message: system_words(io), ..Error::from(std::io::Error::from(io.kind())) },
         russh::Error::ConnectionTimeout => Error::new("timeout", ""),
@@ -104,8 +105,21 @@ impl Sftp {
         };
         let (ssh, key_type) = open_ssh(profile, password, trust, &log, through.as_ref()).await?;
 
-        let channel = ssh.channel_open_session().await.map_err(|error| ssh_error(&error))?;
+        let mut channel = ssh.channel_open_session().await.map_err(|error| ssh_error(&error))?;
         channel.request_subsystem(true, "sftp").await.map_err(|_| Error::new("no_sftp", ""))?;
+        // A server without SFTP says so at once: there is no need to wait for a silence.
+        within(Duration::from_secs(30), async {
+            loop {
+                match channel.wait().await {
+                    Some(ChannelMsg::Success) => return Ok(()),
+                    Some(ChannelMsg::Failure | ChannelMsg::Close | ChannelMsg::Eof) | None => {
+                        return Err(Error::new("no_sftp", ""));
+                    }
+                    Some(_) => {}
+                }
+            }
+        })
+        .await?;
         let sftp = RawSftpSession::new(channel.into_stream());
         sftp.set_timeout(45);
         let hello = sftp.init().await.map_err(|_| Error::new("no_sftp", ""))?;
@@ -266,30 +280,18 @@ impl Sftp {
 
     /// SFTP has no checksum, but most SSH servers can run `sha256sum`.
     pub async fn sha256(&mut self, path: &str) -> Result<Option<String>> {
-        let mut line = b"sha256sum -- '".to_vec();
-        for byte in self.path(path)? {
-            // A quote is closed, escaped, and opened again.
-            if byte == b'\'' { line.extend_from_slice(b"'\\''") } else { line.push(byte) }
-        }
-        line.push(b'\'');
-        let Ok(mut channel) = self.ssh.channel_open_session().await else { return Ok(None) };
-        if channel.exec(true, line).await.is_err() {
-            return Ok(None);
-        }
-        let mut out = Vec::new();
-        let answer = within(Duration::from_secs(300), async {
-            while let Some(message) = channel.wait().await {
-                if let russh::ChannelMsg::Data { data } = message {
-                    out.extend_from_slice(&data);
-                }
-            }
-            Ok(())
-        });
-        answer.await?;
+        let mut line = b"sha256sum -- ".to_vec();
+        line.extend(quote(&self.path(path)?));
+        let Ok(done) = exec(&self.ssh, line, Duration::from_secs(300)).await else { return Ok(None) };
         // A name with special characters puts a backslash in front of the hash.
-        let text = String::from_utf8_lossy(&out).trim_start_matches('\\').to_owned();
+        let text = String::from_utf8_lossy(&done.out).trim_start_matches('\\').to_owned();
         let hash = text.split_whitespace().next().unwrap_or("").to_lowercase();
         Ok((hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())).then_some(hash))
+    }
+
+    pub async fn raw(&mut self, dir: &str, line: &str) -> Result<Value> {
+        (self.log)("out", &format!("$ {line}"));
+        type_in(&self.ssh, &self.path(dir)?, line).await
     }
 
     pub async fn keep_alive(&mut self) -> Result<()> {
@@ -413,6 +415,61 @@ fn entry(name: String, attrs: &FileAttributes) -> Entry {
     entry
 }
 
+/// What a command of the server answered.
+pub struct Done {
+    pub code: u32,
+    pub out: Vec<u8>,
+    pub err: String,
+}
+
+/// Runs one command on the server.
+pub async fn exec(ssh: &Handle<Keys>, line: Vec<u8>, limit: Duration) -> Result<Done> {
+    let mut channel = ssh.channel_open_session().await.map_err(|error| ssh_error(&error))?;
+    channel.exec(true, line).await.map_err(|_| Error::new("no_shell", ""))?;
+    let _ = channel.eof().await;
+    let (mut done, mut err) = (Done { code: 0, out: Vec::new(), err: String::new() }, Vec::new());
+    within(limit, async {
+        while let Some(message) = channel.wait().await {
+            match message {
+                ChannelMsg::Data { data } => done.out.extend_from_slice(&data),
+                ChannelMsg::ExtendedData { data, .. } => err.extend_from_slice(&data),
+                ChannelMsg::ExitStatus { exit_status } => done.code = exit_status,
+                ChannelMsg::Failure => return Err(Error::new("no_shell", "")),
+                _ => {}
+            }
+        }
+        Ok(())
+    })
+    .await?;
+    done.err = String::from_utf8_lossy(&err).trim().to_owned();
+    Ok(done)
+}
+
+/// A command typed by the person, in the folder that is open.
+pub async fn type_in(ssh: &Handle<Keys>, dir: &[u8], line: &str) -> Result<Value> {
+    let mut full = b"cd ".to_vec();
+    full.extend(quote(dir));
+    full.extend_from_slice(b" 2>/dev/null; ");
+    full.extend_from_slice(line.as_bytes());
+    let done = exec(ssh, full, Duration::from_secs(120)).await?;
+    let mut text = String::from_utf8_lossy(&done.out).trim_end().to_owned();
+    if !done.err.is_empty() {
+        text = format!("{text}\n{}", done.err).trim_start().to_owned();
+    }
+    Ok(json!({ "code": done.code, "text": text }))
+}
+
+/// Makes a name safe for a command line: nothing in it means anything any more.
+pub fn quote(bytes: &[u8]) -> Vec<u8> {
+    let mut out = vec![b'\''];
+    for &byte in bytes {
+        // A quote is closed, escaped, and opened again.
+        if byte == b'\'' { out.extend_from_slice(b"'\\''") } else { out.push(byte) }
+    }
+    out.push(b'\'');
+    out
+}
+
 /// A length, then the bytes: the way SSH writes text.
 fn put(data: &mut Vec<u8>, bytes: &[u8]) {
     data.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
@@ -420,7 +477,7 @@ fn put(data: &mut Vec<u8>, bytes: &[u8]) {
 }
 
 /// Connects and logs in, directly or through another server. Also returns the type of the key.
-async fn open_ssh(
+pub async fn open_ssh(
     profile: &Profile,
     password: &str,
     trust: &Trust,

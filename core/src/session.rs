@@ -1,6 +1,6 @@
 //! A connected server: one connection to browse, a few more for the transfers.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as Lock};
 use std::time::{Duration, Instant};
 
@@ -34,6 +34,8 @@ pub struct Session {
     pub since: Instant,
     pub info: ServerInfo,
     pub home: String,
+    /// Nothing can be changed on the server while this is on.
+    pub read_only: AtomicBool,
 }
 
 impl Session {
@@ -66,6 +68,7 @@ impl Session {
             id,
             home: remote.home(),
             info: remote.info().clone(),
+            read_only: AtomicBool::new(profile.read_only),
             capacity: AtomicUsize::new(profile.parallel.clamp(1, 10)),
             pictures: Semaphore::new(2),
             slots: Arc::new(Semaphore::new(profile.parallel.clamp(1, 10))),
@@ -183,7 +186,8 @@ impl Session {
     }
 
     pub fn describe(&self) -> Value {
-        json!({ "id": self.id, "profile": self.profile, "home": self.home, "info": self.info })
+        json!({ "id": self.id, "profile": self.profile, "home": self.home, "info": self.info,
+            "readOnly": self.read_only.load(Ordering::Relaxed) })
     }
 }
 

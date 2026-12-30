@@ -1,4 +1,4 @@
-//! One face for the FTP and SFTP clients.
+//! One face for the FTP, SFTP and SCP clients.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -12,6 +12,7 @@ use crate::error::{Error, Result};
 use crate::ftp::{Ftp, within};
 use crate::model::{Entry, Profile, Protocol, ServerInfo};
 use crate::names::NameBook;
+use crate::scp::Scp;
 use crate::sftp::Sftp;
 
 /// Receives every command (`out`) and answer (`in`).
@@ -63,6 +64,8 @@ pub struct Progress {
     pub done: Arc<AtomicU64>,
     pub cancel: CancellationToken,
     pub throttle: Arc<Throttle>,
+    /// How long the file is, when it is known before it leaves.
+    pub size: Option<u64>,
 }
 
 impl Progress {
@@ -104,13 +107,15 @@ where
 pub enum Remote {
     Ftp(Box<Ftp>),
     Sftp(Box<Sftp>),
+    Scp(Box<Scp>),
 }
 
-macro_rules! both {
+macro_rules! any {
     ($self:expr, $client:ident => $call:expr) => {
         match $self {
             Remote::Ftp($client) => $call,
             Remote::Sftp($client) => $call,
+            Remote::Scp($client) => $call,
         }
     };
 }
@@ -125,10 +130,21 @@ impl Remote {
         allow_plain: bool,
         jump: Option<&(Profile, String)>,
     ) -> Result<Self> {
+        let scp = |names, log| async move {
+            Ok(Self::Scp(Box::new(Scp::connect(profile, password, trust, names, log, jump).await?)))
+        };
         let ssh = profile.protocol == Protocol::Sftp || (profile.protocol == Protocol::Auto && profile.port == 22);
-        if ssh {
-            let sftp = Sftp::connect(profile, password, trust, names, log, jump).await?;
-            Ok(Self::Sftp(Box::new(sftp)))
+        if profile.protocol == Protocol::Scp {
+            scp(names, log).await
+        } else if ssh {
+            match Sftp::connect(profile, password, trust, names.clone(), log.clone(), jump).await {
+                Ok(sftp) => Ok(Self::Sftp(Box::new(sftp))),
+                // Routers and small devices often have SSH and nothing else.
+                Err(error) if error.code == "no_sftp" => {
+                    scp(names, log).await.map_err(|other: Error| if other.code == "no_shell" { error } else { other })
+                }
+                Err(error) => Err(error),
+            }
         } else {
             let ftp = Ftp::connect(profile, password, trust, names, log, allow_plain).await?;
             Ok(Self::Ftp(Box::new(ftp)))
@@ -136,47 +152,47 @@ impl Remote {
     }
 
     pub fn home(&self) -> String {
-        both!(self, client => client.home.clone())
+        any!(self, client => client.home.clone())
     }
 
     pub fn info(&self) -> &ServerInfo {
-        both!(self, client => &client.info)
+        any!(self, client => &client.info)
     }
 
     pub async fn list(&mut self, dir: &str) -> Result<Vec<Entry>> {
-        both!(self, client => client.list(dir).await)
+        any!(self, client => client.list(dir).await)
     }
 
     pub async fn stat(&mut self, path: &str) -> Result<Option<Entry>> {
-        both!(self, client => client.stat(path).await)
+        any!(self, client => client.stat(path).await)
     }
 
     pub async fn make_dir(&mut self, path: &str) -> Result<()> {
-        both!(self, client => client.make_dir(path).await)
+        any!(self, client => client.make_dir(path).await)
     }
 
     pub async fn remove_file(&mut self, path: &str) -> Result<()> {
-        both!(self, client => client.remove_file(path).await)
+        any!(self, client => client.remove_file(path).await)
     }
 
     pub async fn remove_dir(&mut self, path: &str) -> Result<()> {
-        both!(self, client => client.remove_dir(path).await)
+        any!(self, client => client.remove_dir(path).await)
     }
 
     pub async fn rename(&mut self, from: &str, to: &str) -> Result<()> {
-        both!(self, client => client.rename(from, to).await)
+        any!(self, client => client.rename(from, to).await)
     }
 
     pub async fn chmod(&mut self, path: &str, mode: u32) -> Result<()> {
-        both!(self, client => client.chmod(path, mode).await)
+        any!(self, client => client.chmod(path, mode).await)
     }
 
     pub async fn set_time(&mut self, path: &str, at: i64) -> Result<()> {
-        both!(self, client => client.set_time(path, at).await)
+        any!(self, client => client.set_time(path, at).await)
     }
 
     pub async fn keep_alive(&mut self) -> Result<()> {
-        both!(self, client => client.keep_alive().await)
+        any!(self, client => client.keep_alive().await)
     }
 
     pub async fn download<W: AsyncWrite + Unpin>(
@@ -186,7 +202,7 @@ impl Remote {
         sink: &mut W,
         progress: &Progress,
     ) -> Result<()> {
-        both!(self, client => client.download(path, offset, sink, progress).await)
+        any!(self, client => client.download(path, offset, sink, progress).await)
     }
 
     pub async fn upload<R: AsyncRead + Unpin>(
@@ -196,32 +212,34 @@ impl Remote {
         source: &mut R,
         progress: &Progress,
     ) -> Result<()> {
-        both!(self, client => client.upload(path, offset, source, progress).await)
+        any!(self, client => client.upload(path, offset, source, progress).await)
     }
 
     /// Copies a file without bringing it here.
     pub async fn copy(&mut self, from: &str, to: &str) -> Result<()> {
-        both!(self, client => client.copy(from, to).await)
+        any!(self, client => client.copy(from, to).await)
     }
 
     /// Free and total space of the disk that holds this folder, when the server tells.
     pub async fn space(&mut self, dir: &str) -> Result<Option<(u64, Option<u64>)>> {
-        both!(self, client => client.space(dir).await)
+        any!(self, client => client.space(dir).await)
     }
 
     /// The SHA-256 of a file, computed by the server.
     pub async fn sha256(&mut self, path: &str) -> Result<Option<String>> {
-        both!(self, client => client.sha256(path).await)
+        any!(self, client => client.sha256(path).await)
     }
 
-    pub async fn raw(&mut self, line: &str) -> Result<serde_json::Value> {
+    /// An FTP command, or a line for the shell of an SSH server.
+    pub async fn raw(&mut self, dir: &str, line: &str) -> Result<serde_json::Value> {
         match self {
             Self::Ftp(client) => client.raw(line).await,
-            Self::Sftp(_) => Err(Error::new("ftp_only", "")),
+            Self::Sftp(client) => client.raw(dir, line).await,
+            Self::Scp(client) => client.raw(dir, line).await,
         }
     }
 
     pub async fn quit(self) {
-        both!(self, client => client.quit().await)
+        any!(self, client => client.quit().await)
     }
 }

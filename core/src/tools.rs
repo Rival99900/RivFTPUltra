@@ -39,6 +39,11 @@ pub fn matches(pattern: &str, name: &str) -> bool {
     pattern[p..].iter().all(|&c| c == '*')
 }
 
+/// The whole name, with `*` and `?` when they are used.
+pub fn is_named(pattern: &str, name: &str) -> bool {
+    if pattern.contains(['*', '?']) { matches(pattern, name) } else { pattern.to_lowercase() == name.to_lowercase() }
+}
+
 /// What to look for. Everything that is asked must be true at once.
 #[derive(Debug, Default, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -509,11 +514,69 @@ pub async fn remote_tree(
     Ok(out)
 }
 
+/// How fast this server takes and gives. A file without meaning goes there, comes back, and is
+/// deleted. Each way lasts a few seconds at most, whatever the line is.
+pub async fn speed(remote: &mut Remote, dir: &str, progress: &Progress, mut tell: impl FnMut(Value)) -> Result<Value> {
+    use std::sync::atomic::Ordering::Relaxed;
+    use std::time::{Duration, Instant};
+    const EACH: Duration = Duration::from_secs(5);
+    const MOST: usize = 24 << 20;
+
+    let mut seed = [0; 8];
+    getrandom::fill(&mut seed).map_err(|error| Error::new("system", error.to_string()))?;
+    let name = join(dir, &format!(".rivftp-speed-{:016x}", u64::from_le_bytes(seed)));
+    // Nothing on the way can make this file smaller, and the result better than it is.
+    let mut state = u64::from_le_bytes(seed) | 1;
+    let mut noise = vec![0_u8; 1 << 20];
+    for word in noise.chunks_mut(8) {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        word.copy_from_slice(&state.to_le_bytes()[..word.len()]);
+    }
+    let ask = Instant::now();
+    remote.stat(dir).await?;
+    let ping = ask.elapsed().as_millis() as u64;
+
+    // Doubles the size until it takes long enough to mean something.
+    let mut size = 512 << 10;
+    let mut sent = 0.0;
+    let result: Result<(f64, f64)> = async {
+        loop {
+            tell(json!({ "step": "up", "at": size }));
+            let data: Vec<u8> = noise.iter().copied().cycle().take(size).collect();
+            let start = Instant::now();
+            let part = Progress { cancel: progress.cancel.clone(), size: Some(size as u64), ..Default::default() };
+            remote.upload(&name, 0, &mut &data[..], &part).await?;
+            let took = start.elapsed();
+            sent = size as f64 / took.as_secs_f64().max(0.001);
+            if took * 3 > EACH || size * 4 > MOST {
+                break;
+            }
+            size *= 4;
+        }
+        tell(json!({ "step": "down", "at": size }));
+        let part = Progress { cancel: progress.cancel.clone(), ..Default::default() };
+        let start = Instant::now();
+        remote.download(&name, 0, &mut tokio::io::sink(), &part).await?;
+        let got = part.done.load(Relaxed) as f64 / start.elapsed().as_secs_f64().max(0.001);
+        Ok((sent, got))
+    }
+    .await;
+    // Even after an error or a stop, nothing stays there.
+    let cleaned = remote.remove_file(&name).await;
+    let (up, down) = result?;
+    cleaned?;
+    Ok(json!({ "up": up as u64, "down": down as u64, "ping": ping }))
+}
+
 /// The listing commands of an FTP server side by side, to show what each one hides.
 pub async fn listing_methods(remote: &mut Remote, dir: &str) -> Result<Value> {
     let methods = match remote {
         Remote::Ftp(ftp) => within(std::time::Duration::from_secs(60), ftp.compare_methods(dir)).await?,
-        Remote::Sftp(_) => vec![("SFTP".to_owned(), Some(remote.list(dir).await?.len()))],
+        Remote::Sftp(_) | Remote::Scp(_) => {
+            vec![(remote.info().protocol.clone(), Some(remote.list(dir).await?.len()))]
+        }
     };
     let best = methods.iter().filter_map(|(_, count)| *count).max().unwrap_or(0);
     let rows: Vec<Value> = methods

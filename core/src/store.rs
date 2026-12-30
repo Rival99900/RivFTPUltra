@@ -169,7 +169,7 @@ impl Store {
 
     fn memo_file(&self, name: &str) -> Result<PathBuf> {
         match name {
-            "notes" | "journal" | "tasks" => Ok(self.dir.join(format!("{name}.json"))),
+            "notes" | "journal" | "tasks" | "queue" | "left" => Ok(self.dir.join(format!("{name}.json"))),
             _ => Err(Error::new("bad_request", name)),
         }
     }

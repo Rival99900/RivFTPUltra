@@ -9,6 +9,7 @@
 #   2105  OpenSSH       SFTP
 #   2106  console.py    behaves like a homebrew console FTP: no FEAT, no MLSD, LIST only
 #   2107  console.py    the other kind of console FTP, with the folders of an invented PS4
+#   2108  OpenSSH       SSH without SFTP, as many routers: only SCP and the usual commands
 #
 # Everything lives in /tmp/rivftp-lab, a fixed path on purpose: this script removes it.
 set -euo pipefail
@@ -96,7 +97,7 @@ start() {
   mkdir -p "$LAB/run" "$LAB/empty"
   chmod 777 "$LAB"
   local name
-  for name in vsftpd vsftpd-tls proftpd pureftpd sftp console; do tree "$LAB/$name"; done
+  for name in vsftpd vsftpd-tls proftpd pureftpd sftp scp console; do tree "$LAB/$name"; done
 
   openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=rivftp.lab" \
     -keyout "$LAB/key.pem" -out "$LAB/cert.pem" 2>/dev/null
@@ -171,6 +172,9 @@ MaxSessions 50
 Subsystem sftp internal-sftp -u 000 -d $LAB/sftp
 CONF
   launch sshd "$(command -v sshd)" -D -f "$LAB/sshd.conf"
+  # The same without SFTP, and with its own process number.
+  sed -e 's/2105/2108/' -e '/^Subsystem/d' -e 's/sshd-daemon/scp-daemon/' "$LAB/sshd.conf" > "$LAB/scp.conf"
+  launch scp "$(command -v sshd)" -D -f "$LAB/scp.conf"
 
   launch console python3 "$HERE/console.py" 2106 "$LAB/console"
   python3 "$HERE/console.py" tree "$LAB/ps4"
@@ -180,7 +184,7 @@ CONF
 
   sleep 1.5
   local port
-  for port in 2101 2102 2103 2104 2105 2106 2107; do
+  for port in 2101 2102 2103 2104 2105 2106 2107 2108; do
     if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
       echo "$port up"
     else
@@ -195,7 +199,7 @@ case "${1:-}" in
   start) start ;;
   stop) stop ;;
   *)
-    sed -n '2,13p' "$0"
+    sed -n '2,14p' "$0"
     exit 2
     ;;
 esac

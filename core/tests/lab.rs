@@ -16,8 +16,9 @@ const VSFTPD_TLS: Server = Server { port: 2102, protocol: "ftps", folder: "vsftp
 const PROFTPD: Server = Server { port: 2103, protocol: "ftp", folder: "proftpd" };
 const PUREFTPD: Server = Server { port: 2104, protocol: "ftp", folder: "pureftpd" };
 const OPENSSH: Server = Server { port: 2105, protocol: "sftp", folder: "sftp" };
+const SCP: Server = Server { port: 2108, protocol: "scp", folder: "scp" };
 const CONSOLE: Server = Server { port: 2106, protocol: "ftp", folder: "console" };
-const ALL: [Server; 6] = [VSFTPD, VSFTPD_TLS, PROFTPD, PUREFTPD, OPENSSH, CONSOLE];
+const ALL: [Server; 7] = [VSFTPD, VSFTPD_TLS, PROFTPD, PUREFTPD, OPENSSH, SCP, CONSOLE];
 
 #[derive(Clone, Copy)]
 struct Server {
@@ -54,7 +55,7 @@ impl Server {
 
     /// SFTP is not locked in the demo folder, the FTP servers are.
     fn root(&self) -> String {
-        if self.protocol == "sftp" { self.disk().display().to_string() } else { String::new() }
+        if matches!(self.protocol, "sftp" | "scp") { self.disk().display().to_string() } else { String::new() }
     }
 }
 
@@ -206,7 +207,7 @@ async fn a_firewall_does_not_prevent_browsing() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refusal_stays_a_refusal() {
-    for server in [VSFTPD, VSFTPD_TLS, PROFTPD, PUREFTPD, OPENSSH] {
+    for server in [VSFTPD, VSFTPD_TLS, PROFTPD, PUREFTPD, OPENSSH, SCP] {
         let bench = Bench::new();
         let session = bench.connect(server).await;
         let path = format!("{}/locked", server.root());
@@ -260,7 +261,6 @@ async fn files_travel_both_ways_unchanged() {
             );
             assert!(a.unwrap() == b.unwrap(), "{}: {file} changed on the way", server.folder);
         }
-        assert!(!here.join("backups/site-2025.zip.rivpart").exists());
 
         // Back up to the server under another name, with an empty file and a deep folder.
         let up = bench.dir.path().join(format!("up-{}", server.port));
@@ -306,7 +306,7 @@ async fn a_cut_download_continues_where_it_stopped() {
         bench.call("transfer.start", args).await;
         assert_eq!(bench.settle().await[0]["state"], "done", "{}", server.folder);
         assert!(std::fs::read(&local).unwrap() == whole, "{}", server.folder);
-        if server.protocol != "sftp" {
+        if !matches!(server.protocol, "sftp" | "scp") {
             assert!(bench.sent(&session).contains(&"REST 1234567".to_owned()), "{}", server.folder);
         }
     }
@@ -389,7 +389,7 @@ async fn pausing_and_resuming_gives_the_same_file() {
             json!({ "session": session, "way": "download", "items": &items, "into": bench.dir.path() }),
         )
         .await;
-    let part = bench.dir.path().join("huge.bin.rivpart");
+    let part = bench.dir.path().join("huge.bin");
     while std::fs::metadata(&part).map_or(0, |info| info.len()) < 1_000_000 {
         tokio::time::sleep(Duration::from_millis(1)).await;
     }
@@ -501,7 +501,7 @@ async fn wrong_passwords_and_ssh_keys() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn editing_keeps_a_copy_and_notices_other_people() {
-    for server in [PROFTPD, OPENSSH] {
+    for server in [PROFTPD, OPENSSH, SCP] {
         let bench = Bench::new();
         let session = bench.connect(server).await;
         let path = format!("{}/public_html/css/style.css", server.root());
@@ -594,7 +594,7 @@ async fn renaming_never_crushes_another_file() {
 #[tokio::test(flavor = "multi_thread")]
 async fn rights_can_be_changed() {
     use std::os::unix::fs::PermissionsExt;
-    for server in [VSFTPD, PROFTPD, PUREFTPD, OPENSSH] {
+    for server in [VSFTPD, PROFTPD, PUREFTPD, OPENSSH, SCP] {
         let bench = Bench::new();
         let session = bench.connect(server).await;
         let path = format!("{}/logs/access.log", server.root());
@@ -617,7 +617,7 @@ async fn relay(bench: &Bench, from: &str, to: &str, items: Value, into: &str) ->
 
 #[tokio::test(flavor = "multi_thread")]
 async fn files_go_from_one_server_to_another() {
-    for (from, to) in [(VSFTPD, OPENSSH), (OPENSSH, PUREFTPD), (VSFTPD_TLS, CONSOLE), (CONSOLE, PROFTPD)] {
+    for (from, to) in [(VSFTPD, OPENSSH), (OPENSSH, PUREFTPD), (VSFTPD_TLS, CONSOLE), (CONSOLE, SCP), (SCP, PROFTPD)] {
         let bench = Bench::new();
         bench.call("settings.save", json!({ "settings": { "verify": true } })).await;
         let (source, target) = (bench.connect(from).await, bench.connect(to).await);
@@ -1005,7 +1005,7 @@ async fn small_site(bench: &Bench, session: &str, dir: &str, files: &[(&str, &st
 #[tokio::test(flavor = "multi_thread")]
 async fn a_photo_tells_what_changed() {
     let bench = Bench::new();
-    for server in [VSFTPD, OPENSSH] {
+    for server in [VSFTPD, OPENSSH, SCP] {
         let session = bench.connect(server).await;
         let (dir, _) = server.work("photo");
         small_site(&bench, &session, &dir, &[("index.html", "one"), ("img/a.png", "a"), ("old/b.txt", "b")]).await;
@@ -1036,7 +1036,7 @@ async fn a_photo_tells_what_changed() {
 #[tokio::test(flavor = "multi_thread")]
 async fn recent_files_twins_and_the_check_up() {
     let bench = Bench::new();
-    for server in [VSFTPD, OPENSSH] {
+    for server in [VSFTPD, OPENSSH, SCP] {
         let session = bench.connect(server).await;
         let (dir, disk) = server.work("insight");
         let files = [
@@ -1084,7 +1084,7 @@ async fn recent_files_twins_and_the_check_up() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_zip_leaves_and_arrives_in_one_piece() {
     let bench = Bench::new();
-    for server in [VSFTPD, OPENSSH] {
+    for server in [VSFTPD, OPENSSH, SCP] {
         let session = bench.connect(server).await;
         let (dir, disk) = server.work("zip");
         small_site(&bench, &session, &dir, &[("site/é.txt", "accent"), ("site/in/b.txt", "deep"), ("c.txt", "c")])
@@ -1172,4 +1172,162 @@ async fn junk_stays_behind_unless_it_was_chosen() {
             && !disk.join("photos/Thumbs.db").exists()
             && disk.join("Thumbs.db").exists()
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ssh_without_sftp_still_works() {
+    let bench = Bench::new();
+    let (dir, disk) = SCP.work("router");
+    // The person chose SFTP, which this server does not have.
+    let mut profile = SCP.profile();
+    profile["protocol"] = "sftp".into();
+    let args = json!({ "session": "scp", "profile": profile, "password": "rivlab-pass" });
+    let error = bench.try_call("session.open", args.clone()).await.unwrap_err();
+    let trust = json!({ "address": "127.0.0.1:2108", "fingerprint": error.detail["fingerprint"] });
+    bench.call("trust.add", trust).await;
+    let opened = bench.call("session.open", args).await;
+    assert_eq!(opened["info"]["protocol"], "SCP", "{opened}");
+
+    // Names that mean something to a shell stay names.
+    let odd = "a 'b' $(touch bad) ; é.txt";
+    small_site(&bench, "scp", &dir, &[(odd, "one"), ("sub/two.txt", "two")]).await;
+    assert_eq!(std::fs::read_to_string(disk.join(odd)).unwrap(), "one");
+    assert!(!disk.join("bad").exists());
+    let list = bench.list("scp", &dir).await;
+    assert_eq!(names(&list), [odd, "sub"]);
+    bench
+        .call("remote.copy", json!({ "session": "scp", "from": format!("{dir}/{odd}"), "to": format!("{dir}/c") }))
+        .await;
+    assert_eq!(std::fs::read_to_string(disk.join("c")).unwrap(), "one");
+    let space = bench.call("remote.space", json!({ "session": "scp", "path": dir })).await;
+    assert!(space["free"].as_u64().unwrap() > 0 && space["total"].as_u64() > space["free"].as_u64());
+    let answer = bench.call("remote.raw", json!({ "session": "scp", "path": dir, "line": "ls | wc -l" })).await;
+    assert_eq!(answer["text"].as_str().unwrap().trim(), "3", "{answer}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_can_be_locked_against_changes() {
+    let bench = Bench::new();
+    let session = bench.connect(VSFTPD).await;
+    let (dir, disk) = VSFTPD.work("lock");
+    std::fs::write(disk.join("a.txt"), "a").unwrap();
+    std::fs::write(bench.dir.path().join("b.txt"), "b").unwrap();
+    let lock = |on: bool| bench.call("session.readOnly", json!({ "session": session, "on": on }));
+    lock(true).await;
+    let up = json!([{ "path": bench.dir.path().join("b.txt"), "kind": "file" }]);
+    for (name, args) in [
+        ("remote.mkdir", json!({ "path": format!("{dir}/x") })),
+        ("trash.put", json!({ "paths": [format!("{dir}/a.txt")] })),
+        ("transfer.start", json!({ "way": "upload", "items": up, "into": dir })),
+        ("file.write", json!({ "path": format!("{dir}/a.txt"), "text": "x" })),
+    ] {
+        let mut args = args;
+        args["session"] = session.as_str().into();
+        assert_eq!(bench.try_call(name, args).await.unwrap_err().code, "read_only", "{name}");
+    }
+    let down = json!([{ "path": format!("{dir}/a.txt"), "kind": "file", "size": 1 }]);
+    let args = json!({ "session": session, "way": "download", "items": down, "into": bench.dir.path() });
+    bench.call("transfer.start", args).await;
+    assert_eq!(bench.settle().await[0]["state"], "done");
+    lock(false).await;
+    bench.call("remote.mkdir", json!({ "session": session, "path": format!("{dir}/x") })).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_speed_of_a_server_is_measured_without_a_trace() {
+    let bench = Bench::new();
+    for server in [VSFTPD, SCP] {
+        let session = bench.connect(server).await;
+        let (dir, disk) = server.work("speed");
+        let speed = bench.call("task.speed", json!({ "session": session, "task": "t", "path": dir })).await;
+        assert!(speed["up"].as_u64().unwrap() > 100_000 && speed["down"].as_u64().unwrap() > 100_000, "{speed}");
+        assert_eq!(std::fs::read_dir(disk).unwrap().count(), 0);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn names_can_be_left_behind_and_room_is_checked_first() {
+    let bench = Bench::new();
+    let session = bench.connect(OPENSSH).await;
+    let (dir, disk) = OPENSSH.work("skip");
+    let site = bench.dir.path().join("site");
+    std::fs::create_dir_all(site.join("node_modules/a")).unwrap();
+    for name in ["index.html", "logo.PSD", "node_modules/a/b.js"] {
+        std::fs::write(site.join(name), "x").unwrap();
+    }
+    bench.call("settings.save", json!({ "settings": { "skipNames": "*.psd, node_modules" } })).await;
+    let up = json!({ "session": session, "way": "upload", "items": [{ "path": site, "kind": "dir" }], "into": dir });
+    assert_eq!(bench.call("transfer.start", up).await, 1);
+    bench.settle().await;
+    assert!(disk.join("site/index.html").exists() && !disk.join("site/node_modules").exists());
+
+    let huge = json!([{ "path": format!("{dir}/site/index.html"), "kind": "file", "size": 1_u64 << 60 }]);
+    let down = json!({ "session": session, "way": "download", "items": huge, "into": bench.dir.path() });
+    let error = bench.try_call("transfer.start", down).await.unwrap_err();
+    assert_eq!((error.code, &error.detail["need"]), ("no_room", &json!(1_u64 << 60)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unfinished_transfers_are_found_again_after_a_restart() {
+    let mut bench = Bench::new();
+    let (dir, disk) = PUREFTPD.work("restart");
+    let whole: Vec<u8> = (0..60_000_000_u32).map(|n| (n.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+    std::fs::write(disk.join("huge.bin"), &whole).unwrap();
+    let mut profile = PUREFTPD.profile();
+    profile["name"] = "Pure".into();
+    profile["savePassword"] = false.into();
+    let saved = bench.call("profile.save", json!({ "profile": profile })).await["profile"].clone();
+    let open = json!({ "session": "p", "profile": saved, "password": "rivlab-pass" });
+    bench.call("session.open", open.clone()).await;
+    let items = json!([{ "path": format!("{dir}/huge.bin"), "kind": "file", "size": whole.len() }]);
+    let args = json!({ "session": "p", "way": "download", "items": items, "into": bench.dir.path() });
+    bench.call("transfer.start", args).await;
+    let here = bench.dir.path().join("huge.bin");
+    while std::fs::metadata(&here).map_or(0, |info| info.len()) < 1_000_000 {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    bench.call("transfer.pause", json!({ "ids": [1] })).await;
+    bench.app.shut_down().await;
+
+    let log = Arc::default();
+    bench.app = App::new(bench.dir.path().join("data"), Arc::new(|_: &str, _: Value| {}));
+    bench.log = log;
+    let left = bench.call("memo.load", json!({ "name": "left" })).await;
+    assert_eq!((&left[0]["choice"], &left[0]["profile"]), (&json!("resume"), &saved["id"]), "{left}");
+    bench.call("session.open", open).await;
+    let items = json!([{ "path": left[0]["remote"], "kind": "file", "size": left[0]["size"] }]);
+    let args =
+        json!({ "session": "p", "way": "download", "items": items, "into": bench.dir.path(), "choice": "resume" });
+    bench.call("transfer.start", args).await;
+    assert_eq!(bench.settle().await[0]["state"], "done");
+    assert!(std::fs::read(here).unwrap() == whole);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_transfer_can_go_first() {
+    let bench = Bench::new();
+    let mut profile = PUREFTPD.profile();
+    profile["parallel"] = 1.into();
+    let (dir, disk) = PUREFTPD.work("first");
+    for name in ["a", "b", "c", "d"] {
+        std::fs::write(disk.join(name), vec![1; 6_000_000]).unwrap();
+    }
+    bench.call("settings.save", json!({ "settings": { "speedLimit": 40 } })).await;
+    bench
+        .call(
+            "session.open",
+            json!({ "session": "p", "profile": profile, "password": "rivlab-pass", "allowPlain": true }),
+        )
+        .await;
+    let items: Vec<_> = ["a", "b", "c", "d"]
+        .iter()
+        .map(|name| json!({ "path": format!("{dir}/{name}"), "kind": "file", "size": 6_000_000 }))
+        .collect();
+    let args = json!({ "session": "p", "way": "download", "items": items, "into": bench.dir.path() });
+    bench.call("transfer.start", args).await;
+    bench.call("transfer.first", json!({ "ids": [4] })).await;
+    bench.settle().await;
+    let order: Vec<_> = bench.sent("p").into_iter().filter(|line| line.starts_with("RETR")).collect();
+    let at = |name: &str| order.iter().position(|line| line.ends_with(name)).unwrap();
+    assert!(at("/d") < 2, "{order:?}");
 }

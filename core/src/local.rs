@@ -275,6 +275,21 @@ pub fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
     (2..).map(|n| format!("{stem} ({n}){ext}")).find(|name| !taken(name)).expect("numbers do not run out")
 }
 
+/// Puts this computer to sleep, or turns it off. The interface has already asked and waited.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn power(sleep: bool) -> Result<()> {
+    let line: &[&str] = match (std::env::consts::OS, sleep) {
+        ("windows", true) => &["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"],
+        ("windows", false) => &["shutdown.exe", "/s", "/t", "0"],
+        ("macos", true) => &["pmset", "sleepnow"],
+        ("macos", false) => &["osascript", "-e", "tell application \"System Events\" to shut down"],
+        (_, true) => &["systemctl", "suspend"],
+        (_, false) => &["systemctl", "poweroff"],
+    };
+    let done = std::process::Command::new(line[0]).args(&line[1..]).status()?;
+    if done.success() { Ok(()) } else { Err(Error::new("system", done.to_string())) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

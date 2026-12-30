@@ -71,6 +71,8 @@ pub enum Protocol {
     Ftps,
     FtpsImplicit,
     Sftp,
+    /// SSH without SFTP.
+    Scp,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -95,6 +97,8 @@ pub struct Profile {
     /// The server connects to this computer for each file. Rarely needed.
     pub active: bool,
     pub save_password: bool,
+    /// Look and download, without ever changing anything there.
+    pub read_only: bool,
     pub color: String,
     /// For a website: its address, to open its files in the browser.
     pub web_address: String,
@@ -126,6 +130,7 @@ impl Default for Profile {
             parallel: 3,
             active: false,
             save_password: true,
+            read_only: false,
             color: String::new(),
             web_address: String::new(),
             bookmarks: Vec::new(),
@@ -137,7 +142,7 @@ impl Default for Profile {
 impl Profile {
     pub fn port(&self) -> u16 {
         match (self.port, self.protocol) {
-            (0, Protocol::Sftp) => 22,
+            (0, Protocol::Sftp | Protocol::Scp) => 22,
             (0, Protocol::FtpsImplicit) => 990,
             (0, _) => 21,
             (port, _) => port,
@@ -157,7 +162,7 @@ impl Profile {
         if self.template == "console" {
             return true;
         }
-        home && self.protocol != Protocol::Sftp && (named || matches!(self.port, 1337 | 2121))
+        home && !matches!(self.protocol, Protocol::Sftp | Protocol::Scp) && (named || matches!(self.port, 1337 | 2121))
     }
 
     pub fn address(&self) -> String {

@@ -18,7 +18,7 @@ use crate::remote::{Progress, Trust};
 use crate::session::Session;
 use crate::share::{self, Offer, Place};
 use crate::store::Store;
-use crate::transfers::{Choice, Ends, Item, State, Transfers, Way};
+use crate::transfers::{Choice, Ends, Item, Skip, State, Transfers, Way};
 use crate::{bundle, console, filezilla, insight, local, nearby, photos, reveal, sfo, sshconfig, tools, trash_bin};
 
 /// Sends an event to the interface.
@@ -26,6 +26,8 @@ pub type Events = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
 /// The largest file the built-in viewer opens.
 const VIEW: u64 = 4 << 20;
+/// The same for a sound or a video, which is only played.
+const PLAY: u64 = 80 << 20;
 
 pub struct App {
     store: Store,
@@ -39,6 +41,7 @@ pub struct App {
     /// Folders sent as they change, and files open in another program.
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     watches: Mutex<HashMap<String, crate::watch::Watch>>,
+    closing: std::sync::atomic::AtomicBool,
     events: Events,
 }
 
@@ -66,7 +69,7 @@ impl App {
     pub fn new(dir: PathBuf, events: Events) -> Arc<Self> {
         let store = Store::open(dir);
         let trust = Trust(Arc::new(Mutex::new(store.trusted())));
-        let transfers = Transfers::new(events.clone());
+        let transfers = Transfers::new(events.clone(), store.dir().join("arriving"));
         transfers.report();
         let app = Arc::new(Self {
             store,
@@ -78,10 +81,42 @@ impl App {
             shares: Mutex::default(),
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             watches: Mutex::default(),
+            closing: Default::default(),
             events,
         });
         app.apply(&app.store.settings());
+        app.remember_the_queue();
         app
+    }
+
+    /// Writes down the transfers that are not finished. At the next start, the interface finds
+    /// them in the memo `left`, and offers to continue.
+    fn remember_the_queue(self: &Arc<Self>) {
+        let before = self.store.memo("queue").unwrap_or_default();
+        if let Some(before) = before.as_array().filter(|list| !list.is_empty()) {
+            let mut left = self.store.memo("left").ok().and_then(|left| left.as_array().cloned()).unwrap_or_default();
+            left.retain(|item| !before.iter().any(|other| other["local"] == item["local"]));
+            left.extend(before.iter().cloned());
+            if self.store.save_memo("left", &json!(left)).is_ok() {
+                self.store.save_memo("queue", &json!([])).ok();
+            }
+        }
+        let app = Arc::downgrade(self);
+        tokio::spawn(async move {
+            let mut last = Vec::new();
+            loop {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                let Some(app) = app.upgrade() else { return };
+                if app.closing.load(std::sync::atomic::Ordering::Relaxed) {
+                    return;
+                }
+                let left = app.transfers.left();
+                if left != last {
+                    app.store.save_memo("queue", &json!(left)).ok();
+                    last = left;
+                }
+            }
+        });
     }
 
     /// Where the app keeps its files, unless `RIVFTP_DATA` says otherwise.
@@ -97,7 +132,11 @@ impl App {
         let limit = settings["speedLimit"].as_f64().unwrap_or(0.0).max(0.0);
         self.transfers.throttle.limit.store((limit * 1_048_576.0) as u64, Relaxed);
         self.transfers.verify.store(settings["verify"].as_bool().unwrap_or(false), Relaxed);
-        self.transfers.skip_junk.store(settings["skipJunk"].as_bool().unwrap_or(false), Relaxed);
+        let patterns = settings["skipNames"].as_str().unwrap_or("").split([',', ';', '\n']).map(str::trim);
+        *self.transfers.skip.lock().unwrap() = Skip {
+            junk: settings["skipJunk"].as_bool().unwrap_or(false),
+            patterns: patterns.filter(|pattern| !pattern.is_empty()).map(str::to_owned).collect(),
+        };
     }
 
     /// In the order they were opened, which is the order of the pages.
@@ -115,8 +154,28 @@ impl App {
         self.sessions.lock().unwrap().get(&id).cloned().ok_or_else(|| Error::new("no_session", id))
     }
 
+    /// Refuses what would change a server that is only there to be read.
+    fn check_lock(&self, name: &str, args: &Value) -> Result<()> {
+        let id = match name {
+            "remote.mkdir" | "remote.create" | "remote.rename" | "remote.copy" | "remote.raw" | "remote.rights"
+            | "trash.put" | "trash.restore" | "task.delete" | "task.rights" | "task.unpack" | "task.speed"
+            | "clip.save" | "file.write" | "file.editOutside" | "watch.start" => &args["session"],
+            "transfer.start" if args["way"] != "download" => &args["session"],
+            "share.start" => &args["into"]["session"],
+            _ => return Ok(()),
+        };
+        // Without a session, the action is about this computer.
+        let Some(id) = id.as_str() else { return Ok(()) };
+        let session = self.session_by_id(id.to_owned())?;
+        if session.read_only.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(Error::new("read_only", ""));
+        }
+        Ok(())
+    }
+
     pub async fn call(self: &Arc<Self>, name: &str, args: Value) -> Result<Value> {
         let args = &args;
+        self.check_lock(name, args)?;
         match name {
             // ---------------------------------------------------------- the app itself
             "app.start" => Ok(json!({
@@ -185,6 +244,11 @@ impl App {
                 session.close().await;
                 Ok(Value::Null)
             }
+            "session.readOnly" => {
+                let on: bool = field(args, "on")?;
+                self.session(args)?.read_only.store(on, std::sync::atomic::Ordering::Relaxed);
+                Ok(Value::Null)
+            }
             "trust.add" => {
                 self.trust.set(&text(args, "address")?, &text(args, "fingerprint")?);
                 self.store.save_trusted(&self.trust.0.lock().unwrap()).map(|()| Value::Null)
@@ -208,8 +272,9 @@ impl App {
             "remote.create" => self.create(args).await,
             "remote.rename" => self.rename(args).await,
             "remote.raw" => {
-                let line = text(args, "line")?;
-                self.session(args)?.run(|remote| Box::pin(async move { remote.raw(line.trim()).await })).await
+                let (line, dir): (String, Option<String>) = (text(args, "line")?, field(args, "path")?);
+                let dir = dir.unwrap_or_else(|| "/".into());
+                self.session(args)?.run(|remote| Box::pin(async move { remote.raw(&dir, line.trim()).await })).await
             }
             "remote.methods" => {
                 let path = text(args, "path")?;
@@ -278,7 +343,7 @@ impl App {
             }
             "task.deepLook" | "task.search" | "task.usage" | "task.delete" | "task.compare" | "task.measure"
             | "task.fingerprint" | "task.spots" | "task.rights" | "task.photo" | "task.changes" | "task.recent"
-            | "task.health" | "task.twins" | "task.follow" | "task.pack" | "task.unpack" => {
+            | "task.health" | "task.twins" | "task.follow" | "task.speed" | "task.pack" | "task.unpack" => {
                 Box::pin(self.task(name, args)).await
             }
             "photo.list" => Ok(json!(self.album(&*self.session(args)?).list())),
@@ -336,6 +401,10 @@ impl App {
             }
             "transfer.resume" => {
                 self.transfers.resume(&field::<Vec<u64>>(args, "ids")?);
+                Ok(Value::Null)
+            }
+            "transfer.first" => {
+                self.transfers.push_forward(&field::<Vec<u64>>(args, "ids")?);
                 Ok(Value::Null)
             }
             "transfer.clear" => {
@@ -403,6 +472,17 @@ impl App {
                 // The tests have no browser to open.
                 if std::env::var_os("RIVFTP_NO_OPEN").is_none() {
                     blocking(move || opener::open_browser(url).map_err(local::open_error)).await?;
+                }
+                Ok(Value::Null)
+            }
+            // Once the last transfer is over.
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            "system.power" => {
+                let sleep = text(args, "what")? == "sleep";
+                // The tests must not turn their computer off.
+                if std::env::var_os("RIVFTP_NO_OPEN").is_none() {
+                    self.store.save_memo("queue", &json!(self.transfers.left())).ok();
+                    blocking(move || local::power(sleep)).await?;
                 }
                 Ok(Value::Null)
             }
@@ -653,6 +733,7 @@ impl App {
             "task.follow" => {
                 Box::pin(insight::follow(&mut remote, path, Duration::from_millis(1500), progress, tell)).await
             }
+            "task.speed" => Box::pin(tools::speed(&mut remote, path, progress, tell)).await,
             "task.pack" => {
                 let targets: Vec<Target> = field(args, "targets")?;
                 let targets: Vec<_> = targets.into_iter().map(|target| (target.path, target.kind)).collect();
@@ -671,7 +752,10 @@ impl App {
                 let here = blocking(move || tools::local_tree(&folder)).await?;
                 let there = Box::pin(tools::remote_tree(&mut remote, path, progress, tell)).await;
                 there.map(|there| {
-                    let (found, same) = tools::differences(&here, &there);
+                    let (mut found, same) = tools::differences(&here, &there);
+                    // What never travels is not a difference.
+                    let skip = self.transfers.skip.lock().unwrap().clone();
+                    found.retain(|item| item.path.split('/').all(|part| skip.wants(part)));
                     json!({ "items": found, "same": same })
                 })
             }
@@ -766,11 +850,13 @@ impl App {
     async fn read(&self, args: &Value) -> Result<Value> {
         let path = text(args, "path")?;
         let side: Option<String> = field(args, "session")?;
+        let play = field::<Option<bool>>(args, "play")?.unwrap_or(false);
+        let most = if play { PLAY } else { VIEW };
         let (bytes, info): (Vec<u8>, Entry) = if side.is_none() {
             let path = PathBuf::from(&path);
             blocking(move || {
                 let info = std::fs::metadata(&path)?;
-                if info.len() > VIEW {
+                if info.len() > most {
                     return Err(Error::new("too_large", info.len().to_string()));
                 }
                 let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
@@ -784,7 +870,7 @@ impl App {
                 .run(|remote| {
                     Box::pin(async move {
                         let info = remote.stat(&path).await?.ok_or_else(|| Error::new("not_found", path.as_str()))?;
-                        if info.size > VIEW {
+                        if info.size > most {
                             return Err(Error::new("too_large", info.size.to_string()));
                         }
                         let mut bytes = Vec::new();
@@ -798,7 +884,7 @@ impl App {
         if let Some(fields) = sfo::read(&bytes) {
             out["fields"] = json!(fields);
         }
-        match decode(&bytes) {
+        match decode(&bytes).filter(|_| !play) {
             Some((text, encoding)) => {
                 out["encoding"] = encoding.into();
                 out["crlf"] = text.contains("\r\n").into();
@@ -841,6 +927,9 @@ impl App {
         bytes: Vec<u8>,
         expected: Option<Entry>,
     ) -> Result<(Option<Entry>, Option<PathBuf>)> {
+        if session.read_only.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(Error::new("read_only", ""));
+        }
         let target = path.to_owned();
         let (old, entry) = session
             .run(|remote| {
@@ -1017,7 +1106,9 @@ impl App {
         let runtime = tokio::runtime::Handle::current();
         let watch = crate::watch::start(&folder, move |files| {
             let Some(app) = app.upgrade() else { return };
-            let items = files.iter().filter_map(|file| {
+            // What comes from the server does not go back to it.
+            let ours = files.iter().filter(|file| !app.transfers.arrives(file));
+            let items = ours.filter_map(|file| {
                 let inside = file.parent()?.strip_prefix(&root).ok()?;
                 let parts = inside.components().map(|part| part.as_os_str().to_string_lossy().into_owned());
                 let into = parts.fold(into.clone(), |dir, part| crate::model::join(&dir, &part));
@@ -1027,6 +1118,7 @@ impl App {
                     size: 0,
                     mtime: None,
                     into: Some(into),
+                    name: None,
                 })
             });
             let (items, ends): (Vec<Item>, _) = (items.collect(), Ends { session: session.clone(), source: None });
@@ -1043,6 +1135,8 @@ impl App {
 
     /// Says goodbye to every server when the window closes.
     pub async fn shut_down(&self) {
+        self.store.save_memo("queue", &json!(self.transfers.left())).ok();
+        self.closing.store(true, std::sync::atomic::Ordering::Relaxed);
         // Copies opened in other programs are not left behind.
         std::fs::remove_dir_all(self.store.dir().join("open")).ok();
         self.shares.lock().unwrap().drain().for_each(|(_, stop)| stop.cancel());

@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::fs;
-use tokio::io::AsyncSeekExt;
-use tokio::sync::oneshot;
+use tokio::io::{AsyncSeekExt, AsyncWriteExt};
+use tokio::sync::{OwnedSemaphorePermit, oneshot};
 
 use crate::api::Events;
 use crate::error::{Error, Result};
@@ -20,8 +20,8 @@ use crate::remote::{Progress, Remote, Throttle};
 use crate::session::{Session, walk};
 
 const TRIES: u32 = 4;
-/// A download gets its real name only once it is complete.
-const PART: &str = ".rivpart";
+/// How long a finished file waits for another program, such as an antivirus, to let go of its place.
+const PATIENCE: [u64; 6] = [0, 100, 300, 700, 1500, 3000];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -80,6 +80,8 @@ pub struct Info {
     pub mtime: Option<i64>,
     /// The server gave the same SHA-256 as the source.
     pub verified: bool,
+    /// The server announced this size, and always sends another one.
+    pub announced: Option<u64>,
     /// The file already at the destination.
     pub existing: Option<Entry>,
 }
@@ -93,8 +95,32 @@ struct Job {
     /// The destination holds the start of this very file, so it can be continued. Without this
     /// check, a retry could glue the end of the new file to the start of an old one.
     begun: AtomicBool,
+    /// Where a download is written, once it is known, and whether it can be thrown away.
+    place: Mutex<Option<(PathBuf, bool)>>,
+    /// How much a server sent the first time, when it was less than it announced.
+    short: Mutex<Option<u64>>,
+    /// A finished transfer gives its turn to this one.
+    turn: Mutex<Option<oneshot::Sender<OwnedSemaphorePermit>>>,
+    /// The highest goes first. Zero for everyone until someone is pushed forward.
+    rank: AtomicU64,
+    ended: Mutex<Option<Instant>>,
     session: Arc<Session>,
     source: Option<Arc<Session>>,
+}
+
+/// What stays behind when a folder is sent or received.
+#[derive(Default, Clone)]
+pub struct Skip {
+    pub junk: bool,
+    /// Such as `*.psd` or `node_modules`.
+    pub patterns: Vec<String>,
+}
+
+impl Skip {
+    pub fn wants(&self, name: &str) -> bool {
+        !(self.junk && crate::insight::is_junk(name)
+            || self.patterns.iter().any(|pattern| crate::tools::is_named(pattern, name)))
+    }
 }
 
 impl Job {
@@ -122,6 +148,9 @@ pub struct Item {
     /// Exact destination folder, for files that come from a comparison.
     #[serde(default)]
     pub into: Option<String>,
+    /// Another name at the destination, for a transfer that starts again after a restart.
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 /// Where a file comes from and where it goes.
@@ -149,12 +178,14 @@ pub struct Transfers {
     pub throttle: Arc<Throttle>,
     /// Compare the content after each transfer, when the server can.
     pub verify: AtomicBool,
-    /// Leave behind what systems scatter in folders, such as `Thumbs.db`.
-    pub skip_junk: AtomicBool,
+    pub skip: Mutex<Skip>,
+    /// Where a file waits when its real place still holds an older one.
+    drafts: PathBuf,
 }
 
 impl Transfers {
-    pub fn new(events: Events) -> Arc<Self> {
+    pub fn new(events: Events, drafts: PathBuf) -> Arc<Self> {
+        forget_old_drafts(&drafts);
         Arc::new(Self {
             jobs: Mutex::default(),
             next: AtomicU64::new(1),
@@ -162,7 +193,8 @@ impl Transfers {
             events,
             throttle: Arc::default(),
             verify: AtomicBool::new(false),
-            skip_junk: AtomicBool::new(false),
+            skip: Mutex::default(),
+            drafts,
         })
     }
 
@@ -276,6 +308,17 @@ impl Transfers {
         }
     }
 
+    /// This file is being written by a download, or was a moment ago.
+    pub fn arrives(&self, path: &Path) -> bool {
+        self.jobs.lock().unwrap().values().any(|job| {
+            let info = job.info.lock().unwrap();
+            let fresh = info.state == State::Running
+                || job.ended.lock().unwrap().is_some_and(|at| at.elapsed() < Duration::from_secs(5));
+            // The watch answers with real paths.
+            info.way == Way::Download && fresh && info.local.canonicalize().is_ok_and(|local| local == path)
+        })
+    }
+
     pub fn clear(&self) {
         self.jobs
             .lock()
@@ -293,15 +336,19 @@ impl Transfers {
         into: String,
         choice: Choice,
     ) -> Result<usize> {
-        // A file that was chosen by hand always goes.
-        let chosen: HashSet<String> = items.iter().map(|item| base_name(&item.path).to_owned()).collect();
+        if way != Way::Download && ends.session.read_only.load(Ordering::Relaxed) {
+            return Err(Error::new("read_only", ""));
+        }
+        // A file that was chosen by hand always goes: only what is inside the folders is sorted out.
+        let skip = self.skip.lock().unwrap().clone();
+        let place = into.clone();
         let mut remote = ends.session.borrow().await?;
         let trips = match (way, &ends.source) {
-            (Way::Download, _) => plan_downloads(&mut remote, items, PathBuf::from(into)).await,
-            (Way::Upload, _) => plan_uploads(&mut remote, items, into).await,
+            (Way::Download, _) => plan_downloads(&mut remote, items, PathBuf::from(into), &skip).await,
+            (Way::Upload, _) => plan_uploads(&mut remote, items, into, &skip).await,
             (Way::Relay, Some(source)) => {
                 let mut from = source.borrow().await?;
-                let trips = plan_relays(&mut from, &mut remote, items, into).await;
+                let trips = plan_relays(&mut from, &mut remote, items, into, &skip).await;
                 source.give_back(from);
                 let (a, b) = (&source.profile, &ends.session.profile);
                 let same_server = a.host == b.host && a.port() == b.port() && a.user == b.user;
@@ -315,14 +362,20 @@ impl Transfers {
             }
             (Way::Relay, None) => Err(Error::new("bad_request", "source")),
         };
+        let room = match (&trips, way) {
+            (Ok(trips), Way::Download) => {
+                check_room(trips, disk_of(trips).and_then(|at| fs4::available_space(at).ok()))
+            }
+            (Ok(trips), _) => match remote.space(&place).await {
+                Ok(space) => check_room(trips, space.map(|(free, _)| free)),
+                // A server that cannot tell does not stop anything.
+                Err(_) => Ok(()),
+            },
+            _ => Ok(()),
+        };
         ends.session.give_back(remote);
-        let mut trips = trips?;
-        if self.skip_junk.load(Ordering::Relaxed) {
-            trips.retain(|trip| {
-                let name = base_name(&trip.remote);
-                !crate::insight::is_junk(name) || chosen.contains(name)
-            });
-        }
+        room?;
+        let trips = trips?;
         let count = trips.len();
         for trip in trips {
             self.launch(&ends, trip, choice);
@@ -348,6 +401,7 @@ impl Transfers {
             tries: 0,
             mtime: trip.mtime,
             verified: false,
+            announced: None,
             existing: trip.existing,
         };
         let job = Arc::new(Job {
@@ -356,6 +410,11 @@ impl Transfers {
             answer: Mutex::default(),
             decided: AtomicBool::new(false),
             begun: AtomicBool::new(false),
+            place: Mutex::default(),
+            short: Mutex::default(),
+            turn: Mutex::default(),
+            rank: AtomicU64::new(0),
+            ended: Mutex::default(),
             session: ends.session.clone(),
             source: ends.source.clone(),
         });
@@ -388,10 +447,9 @@ impl Transfers {
             job.begun.store(true, Ordering::Relaxed);
         }
         for attempt in 1..=TRIES {
-            let slots = job.session.slots.clone();
             let slot = tokio::select! {
                 () = cancel.cancelled() => return,
-                slot = slots.acquire_owned() => slot.expect("the slots are never closed"),
+                slot = self.wait_for_turn(&job) => slot,
             };
             if cancel.is_cancelled() {
                 return;
@@ -404,6 +462,7 @@ impl Transfers {
                     let mut info = job.info.lock().unwrap();
                     info.done = info.size;
                     drop(info);
+                    *job.ended.lock().unwrap() = Some(Instant::now());
                     self.set(&job, State::Done, None);
                     return;
                 }
@@ -435,13 +494,77 @@ impl Transfers {
         }
     }
 
+    /// One place among the few files that travel together. Whoever gets a place first offers it to
+    /// the one that was pushed forward.
+    async fn wait_for_turn(&self, job: &Arc<Job>) -> OwnedSemaphorePermit {
+        loop {
+            let (send, receive) = oneshot::channel();
+            *job.turn.lock().unwrap() = Some(send);
+            let slot = tokio::select! {
+                biased;
+                Ok(slot) = receive => return slot,
+                slot = job.session.slots.clone().acquire_owned() => slot.expect("the slots are never closed"),
+            };
+            // Someone may have given a place in the meantime: this one goes back by itself.
+            job.turn.lock().unwrap().take();
+            let rank = job.rank.load(Ordering::Relaxed);
+            let first = {
+                let jobs = self.jobs.lock().unwrap();
+                let same = |other: &&Arc<Job>| {
+                    Arc::ptr_eq(&other.session, &job.session)
+                        && other.state() == State::Waiting
+                        && other.rank.load(Ordering::Relaxed) > rank
+                };
+                jobs.values().filter(same).max_by_key(|other| other.rank.load(Ordering::Relaxed)).cloned()
+            };
+            let Some(turn) = first.and_then(|first| first.turn.lock().unwrap().take()) else { return slot };
+            if let Err(slot) = turn.send(slot) {
+                return slot;
+            }
+        }
+    }
+
+    /// The next free place goes to these transfers.
+    pub fn push_forward(&self, ids: &[u64]) {
+        let highest = self.jobs.lock().unwrap().values().map(|job| job.rank.load(Ordering::Relaxed)).max();
+        for (step, job) in self.find(ids).into_iter().rev().enumerate() {
+            job.rank.store(highest.unwrap_or(0) + 1 + step as u64, Ordering::Relaxed);
+        }
+    }
+
+    /// What was not finished, so that it can start again another day.
+    pub fn left(&self) -> Vec<Value> {
+        let jobs: Vec<_> = self.jobs.lock().unwrap().values().cloned().collect();
+        let unfinished = |job: &Arc<Job>| {
+            let profile = &job.session.profile;
+            let stopped = matches!(job.state(), State::Done | State::Skipped | State::Cancelled);
+            (!stopped && job.source.is_none() && !profile.id.is_empty()).then(|| {
+                let info = job.info();
+                // A transfer that is being stopped has not said yet how far it went.
+                let moved = job.progress.lock().unwrap().done.load(Ordering::Relaxed) > 0;
+                let begun = (moved || job.begun.load(Ordering::Relaxed)) && job.session.info.can_resume;
+                let here = job.place.lock().unwrap().as_ref().is_none_or(|(place, _)| *place == info.local);
+                let choice = match (begun && here, job.decided.load(Ordering::Relaxed)) {
+                    (true, _) => "resume",
+                    (_, true) => "replace",
+                    _ => "ask",
+                };
+                json!({
+                    "profile": profile.id, "way": info.way, "local": info.local, "remote": info.remote,
+                    "size": info.size, "mtime": info.mtime, "choice": choice,
+                })
+            })
+        };
+        jobs.iter().filter_map(unfinished).collect()
+    }
+
     /// A cancelled download leaves nothing behind.
     async fn forget_part(&self, job: &Job) {
-        let info = job.info();
-        if info.way == Way::Download {
-            fs::remove_file(part_of(&info.local)).await.ok();
-            job.begun.store(false, Ordering::Relaxed);
+        let place = job.place.lock().unwrap().take();
+        if let Some((place, true)) = place {
+            fs::remove_file(place).await.ok();
         }
+        job.begun.store(false, Ordering::Relaxed);
     }
 
     /// Applies the answer given for a file that already exists. False means skip.
@@ -483,15 +606,24 @@ impl Transfers {
     }
 
     async fn carry(&self, job: &Job) -> Result<()> {
+        // The server may have been locked since the list was made.
+        if job.info().way != Way::Download && job.session.read_only.load(Ordering::Relaxed) {
+            return Err(Error::new("read_only", ""));
+        }
         let mut remote = job.session.borrow().await?;
         let info = job.info();
         let progress = job.progress.lock().unwrap().clone();
         progress.done.store(0, Ordering::Relaxed);
-        let resume = job.begun.load(Ordering::Relaxed) && remote.info().can_resume;
+        let begun = job.begun.load(Ordering::Relaxed);
+        let resume = begun && remote.info().can_resume;
         let verify = self.verify.load(Ordering::Relaxed);
+        let mut spent = false;
         let result = match (info.way, &job.source) {
-            (Way::Download, _) => download(&mut remote, &info, &progress, resume, verify, job).await,
-            (Way::Upload, _) => upload(&mut remote, &info, &progress, resume, verify, job).await,
+            (Way::Download, _) => {
+                let done = self.download(&mut remote, &info, &progress, begun, verify, job).await;
+                done.map(|usable| spent = !usable)
+            }
+            (Way::Upload, _) => upload(&mut remote, &info, &progress, begun, verify, job).await,
             (Way::Relay, Some(source)) => {
                 let mut from = source.borrow().await?;
                 let done = relay(&mut from, &mut remote, &info, &progress, resume, verify, job).await;
@@ -511,90 +643,208 @@ impl Transfers {
         match &result {
             // After a stop in the middle of a file, the connection still carries leftovers.
             Err(error) if error.code == "cancelled" || error.is_connection() => {}
+            _ if spent => {}
             _ => job.session.give_back(remote),
         }
         result
     }
-}
 
-fn part_of(local: &Path) -> PathBuf {
-    let mut part = local.as_os_str().to_owned();
-    part.push(PART);
-    part.into()
-}
-
-async fn download(
-    remote: &mut Remote,
-    info: &Info,
-    progress: &Progress,
-    resume: bool,
-    verify: bool,
-    job: &Job,
-) -> Result<()> {
-    let mut size = info.size;
-    if let Some(entry) = remote.stat(&info.remote).await?.filter(|entry| entry.size > 0) {
-        size = entry.size;
-        job.info.lock().unwrap().size = size;
-    }
-    let part = part_of(&info.local);
-    if resume && !part.exists() && info.existing.as_ref().is_some_and(|entry| entry.size < size) {
-        // Continue a file that another program left unfinished.
-        fs::copy(&info.local, &part).await?;
-    }
-    let have = fs::metadata(&part).await.map_or(0, |info| info.len());
-    let offset = if resume && have <= size { have } else { 0 };
-    let mut file = fs::File::options().create(true).write(true).truncate(offset == 0).open(&part).await?;
-    file.seek(std::io::SeekFrom::Start(offset)).await?;
-    progress.done.store(offset, Ordering::Relaxed);
-    if offset < size || size == 0 {
-        match remote.download(&info.remote, offset, &mut file, progress).await {
-            Err(error) if error.code == "no_resume" => {
+    /// Brings a file here, under its own name from the start. Only a file that replaces another one
+    /// waits elsewhere, so that a cut leaves the old one whole. False when the connection is spent.
+    async fn download(
+        &self,
+        remote: &mut Remote,
+        info: &Info,
+        progress: &Progress,
+        begun: bool,
+        verify: bool,
+        job: &Job,
+    ) -> Result<bool> {
+        let mut size = info.size;
+        if let Some(entry) = remote.stat(&info.remote).await?.filter(|entry| entry.size > 0) {
+            size = entry.size;
+            job.info.lock().unwrap().size = size;
+        }
+        let place = self.place_for(info, job, begun).await?;
+        let local = job.info().local;
+        let have = fs::metadata(&place).await.map_or(0, |info| info.len());
+        let whole = begun && size > 0 && have == size;
+        let offset = if whole || begun && remote.info().can_resume && have <= size { have } else { 0 };
+        let mut usable = true;
+        progress.done.store(offset, Ordering::Relaxed);
+        if !whole {
+            let mut file = fs::File::options().create(true).write(true).truncate(offset == 0).open(&place).await?;
+            file.seek(std::io::SeekFrom::Start(offset)).await?;
+            let mut result = remote.download(&info.remote, offset, &mut file, progress).await;
+            if matches!(&result, Err(error) if error.code == "no_resume") {
                 file.set_len(0).await?;
                 file.seek(std::io::SeekFrom::Start(0)).await?;
                 progress.done.store(0, Ordering::Relaxed);
-                remote.download(&info.remote, 0, &mut file, progress).await?;
+                result = remote.download(&info.remote, 0, &mut file, progress).await;
             }
-            other => other?,
+            file.flush().await?;
+            match result {
+                Ok(()) => {}
+                // Every byte is here. Many consoles then hang up, or complain about nothing.
+                Err(error)
+                    if error.code != "cancelled" && size > 0 && progress.done.load(Ordering::Relaxed) == size =>
+                {
+                    usable = false;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        let got = fs::metadata(&place).await?.len();
+        if size > 0 && got < size {
+            let before = job.short.lock().unwrap().replace(got);
+            if before != Some(got) {
+                // Cut without a word: once more, from the start.
+                progress.done.store(0, Ordering::Relaxed);
+                job.begun.store(false, Ordering::Relaxed);
+                fs::File::create(&place).await?;
+                return Err(Error::new("connection_lost", format!("{got} / {size}")));
+            }
+        }
+        {
+            let mut info = job.info.lock().unwrap();
+            // Twice the same: this is the file, and the announcement was wrong.
+            info.announced = (size > 0 && got != size).then_some(size);
+            info.size = got;
+        }
+        if verify && usable {
+            same_content(sha256(place.clone()).await?, remote.sha256(&info.remote).await?, job)?;
+        }
+        if let Some(at) = info.mtime {
+            set_modified(&place, at).ok();
+        }
+        if place != local {
+            settle(&place, &local).await?;
+        }
+        Ok(usable)
+    }
+
+    /// A small system disk must not stop a large file that goes to another one.
+    async fn room_for_draft(&self, size: u64) -> bool {
+        fs::create_dir_all(&self.drafts).await.is_ok()
+            && fs4::available_space(&self.drafts).is_ok_and(|free| free > size.saturating_add(200 << 20))
+    }
+
+    /// Chooses where a download is written, once.
+    async fn place_for(&self, info: &Info, job: &Job, begun: bool) -> Result<PathBuf> {
+        if let Some((place, _)) = &*job.place.lock().unwrap() {
+            return Ok(place.clone());
+        }
+        let choice = if begun {
+            // The person asked to continue the file that is there: it stays theirs.
+            (info.local.clone(), false)
+        } else if info.existing.is_some() && self.room_for_draft(info.size).await {
+            (self.drafts.join(format!("{}-{}", std::process::id(), info.id)), true)
+        } else if info.existing.is_some() {
+            (info.local.clone(), false)
+        } else {
+            let mut local = info.local.clone();
+            // The name was free when the list was made. Another file may have taken it since, or
+            // one that only differs by its capitals, which Windows and macOS do not tell apart.
+            while let Err(error) = fs::File::create_new(&local).await {
+                if error.kind() != std::io::ErrorKind::AlreadyExists {
+                    return Err(error.into());
+                }
+                let folder = info.local.parent().unwrap_or(Path::new("")).to_owned();
+                let name = local.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+                let name = free_name(&name, |name| folder.join(name).exists());
+                local = folder.join(&name);
+                let mut info = job.info.lock().unwrap();
+                (info.local, info.name) = (local.clone(), name);
+            }
+            (local, true)
+        };
+        *job.place.lock().unwrap() = Some(choice.clone());
+        Ok(choice.0)
+    }
+}
+
+/// Puts a finished file in the place of the older one.
+async fn settle(from: &Path, to: &Path) -> Result<()> {
+    let mut last = None;
+    for wait in PATIENCE {
+        tokio::time::sleep(Duration::from_millis(wait)).await;
+        match fs::rename(from, to).await {
+            Ok(()) => return Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::CrossesDevices => {
+                // Another disk: the copy replaces the old file only at the end.
+                match fs::copy(from, to).await {
+                    Ok(_) => {
+                        if let Some(at) = fs::metadata(from).await.ok().and_then(|info| crate::local::modified(&info)) {
+                            set_modified(to, at).ok();
+                        }
+                        fs::remove_file(from).await.ok();
+                        return Ok(());
+                    }
+                    Err(error) => last = Some(error),
+                }
+            }
+            Err(error) => last = Some(error),
         }
     }
-    file.sync_all().await?;
-    drop(file);
-    let got = fs::metadata(&part).await?.len();
-    if size > 0 && got != size {
-        return Err(Error::new("size_mismatch", format!("{got} / {size}")));
+    let words = last.map(|error| crate::error::system_words(&error)).unwrap_or_default();
+    Err(Error::new("file_busy", words))
+}
+
+/// What a crash left behind. Recent files may belong to another window.
+fn forget_old_drafts(drafts: &Path) {
+    for item in std::fs::read_dir(drafts).into_iter().flatten().flatten() {
+        let old = item
+            .metadata()
+            .and_then(|info| info.modified())
+            .is_ok_and(|at| at.elapsed().is_ok_and(|age| age > Duration::from_secs(2 * 86_400)));
+        if old {
+            std::fs::remove_file(item.path()).ok();
+        }
     }
-    job.info.lock().unwrap().size = got;
-    if verify {
-        same_content(sha256(part.clone()).await?, remote.sha256(&info.remote).await?, job)?;
+}
+
+/// The first folder that exists on the way to the files.
+fn disk_of(trips: &[Trip]) -> Option<&Path> {
+    trips.first().and_then(|trip| trip.local.ancestors().skip(1).find(|folder| folder.is_dir()))
+}
+
+/// Better now than after an hour.
+fn check_room(trips: &[Trip], free: Option<u64>) -> Result<()> {
+    // A server that says zero usually does not know.
+    let Some(free) = free.filter(|free| *free > 0) else { return Ok(()) };
+    let need: u64 = trips.iter().filter(|trip| trip.existing.is_none()).map(|trip| trip.size).sum();
+    if need > free {
+        return Err(Error::new("no_room", "").with(json!({ "need": need, "free": free })));
     }
-    if let Some(at) = info.mtime {
-        set_modified(&part, at).ok();
-    }
-    Ok(fs::rename(&part, &info.local).await?)
+    Ok(())
 }
 
 async fn upload(
     remote: &mut Remote,
     info: &Info,
     progress: &Progress,
-    resume: bool,
+    begun: bool,
     verify: bool,
     job: &Job,
 ) -> Result<()> {
     let mut file = fs::File::open(&info.local).await?;
     let size = file.metadata().await?.len();
     job.info.lock().unwrap().size = size;
-    let have = if resume { remote.stat(&info.remote).await?.map_or(0, |entry| entry.size) } else { 0 };
-    let offset = if have <= size { have } else { 0 };
+    // A server that hung up at the very end has the whole file, even if it cannot continue one.
+    let have = if begun { remote.stat(&info.remote).await?.map_or(0, |entry| entry.size) } else { 0 };
+    let offset = if have == size || remote.info().can_resume && have < size { have } else { 0 };
     file.seek(std::io::SeekFrom::Start(offset)).await?;
     progress.done.store(offset, Ordering::Relaxed);
     if offset < size || size == 0 || offset == 0 {
+        let progress = &Progress { size: Some(size), ..progress.clone() };
         match remote.upload(&info.remote, offset, &mut file, progress).await {
             Err(error) if error.code == "no_resume" => {
                 file.seek(std::io::SeekFrom::Start(0)).await?;
                 progress.done.store(0, Ordering::Relaxed);
                 remote.upload(&info.remote, 0, &mut file, progress).await?;
             }
+            // Everything left, and only the last word went wrong: the size will tell.
+            Err(error) if error.code == "server" && size > 0 && progress.done.load(Ordering::Relaxed) == size => {}
             other => other?,
         }
     }
@@ -642,11 +892,17 @@ async fn relay(
 
 /// Checks the size of what was sent, and gives it the date of the original.
 async fn arrived(remote: &mut Remote, info: &Info, size: u64) -> Result<()> {
-    if let Some(sent) = remote.stat(&info.remote).await?
-        && sent.size != size
-        && sent.size > 0
-    {
-        return Err(Error::new("size_mismatch", format!("{} / {size}", sent.size)));
+    // Some servers need a moment to write the end of the file on their disk.
+    for wait in [0, 400, 1500] {
+        tokio::time::sleep(Duration::from_millis(wait)).await;
+        match remote.stat(&info.remote).await? {
+            Some(sent) if sent.size != size && sent.size > 0 => {
+                if wait == 1500 {
+                    return Err(Error::new("size_mismatch", format!("{} / {size}", sent.size)));
+                }
+            }
+            _ => break,
+        }
     }
     if let Some(at) = info.mtime {
         // Keeping the date is a comfort, not a reason to fail.
@@ -674,7 +930,7 @@ async fn sha256(path: PathBuf) -> Result<String> {
     hash.await.map_err(|error| Error::new("system", error.to_string()))?
 }
 
-async fn plan_downloads(remote: &mut Remote, items: Vec<Item>, into: PathBuf) -> Result<Vec<Trip>> {
+async fn plan_downloads(remote: &mut Remote, items: Vec<Item>, into: PathBuf, skip: &Skip) -> Result<Vec<Trip>> {
     let mut trips = Vec::new();
     let mut add = |local: PathBuf, remote: String, size: u64, mtime: Option<i64>| {
         let existing = std::fs::metadata(&local).ok();
@@ -683,14 +939,14 @@ async fn plan_downloads(remote: &mut Remote, items: Vec<Item>, into: PathBuf) ->
     };
     for item in items {
         let into = item.into.as_ref().map_or_else(|| into.clone(), PathBuf::from);
-        let name = safe_name(base_name(&item.path), cfg!(windows));
+        let name = safe_name(item.name.as_deref().unwrap_or(base_name(&item.path)), cfg!(windows));
         if !is_dir(remote, &item).await? {
             fs::create_dir_all(&into).await?;
             add(into.join(name), item.path, item.size, item.mtime);
             continue;
         }
         let root = into.join(&name);
-        for (inside, dir, entries) in tree(remote, &item.path).await? {
+        for (inside, dir, entries) in tree(remote, &item.path, skip).await? {
             let parts = inside.split('/').filter(|part| !part.is_empty());
             let here = parts.fold(root.clone(), |path, part| path.join(safe_name(part, cfg!(windows))));
             fs::create_dir_all(&here).await?;
@@ -712,17 +968,22 @@ async fn is_dir(remote: &mut Remote, item: &Item) -> Result<bool> {
 }
 
 /// Every folder under `root`: its path from the root, its full path, and what it holds.
-async fn tree(remote: &mut Remote, root: &str) -> Result<Vec<(String, String, Vec<Entry>)>> {
+async fn tree(remote: &mut Remote, root: &str, skip: &Skip) -> Result<Vec<(String, String, Vec<Entry>)>> {
     let mut found = Vec::new();
     walk(remote, root, &Progress::default(), |dir, entries| {
-        found.push((dir[root.len().min(dir.len())..].to_owned(), dir.to_owned(), entries.to_vec()));
+        let inside = &dir[root.len().min(dir.len())..];
+        if inside.split('/').any(|name| !name.is_empty() && !skip.wants(name)) {
+            return false;
+        }
+        let wanted = entries.iter().filter(|entry| skip.wants(&entry.name)).cloned().collect();
+        found.push((inside.to_owned(), dir.to_owned(), wanted));
         true
     })
     .await?;
     Ok(found)
 }
 
-async fn plan_uploads(remote: &mut Remote, items: Vec<Item>, into: String) -> Result<Vec<Trip>> {
+async fn plan_uploads(remote: &mut Remote, items: Vec<Item>, into: String, skip: &Skip) -> Result<Vec<Trip>> {
     let mut files: Vec<(PathBuf, String)> = Vec::new();
     let mut there = There::default();
     for item in items {
@@ -730,21 +991,22 @@ async fn plan_uploads(remote: &mut Remote, items: Vec<Item>, into: String) -> Re
         if item.into.is_some() {
             there.make(remote, &target).await?;
         }
-        let mut todo = vec![(PathBuf::from(&item.path), target)];
-        while let Some((path, into)) = todo.pop() {
+        let mut todo = vec![(PathBuf::from(&item.path), target, true)];
+        while let Some((path, into, chosen)) = todo.pop() {
             let info = fs::metadata(&path).await?;
             let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+            let name = item.name.clone().filter(|_| chosen).unwrap_or(name);
             let target = join(&into, &name);
             if !info.is_dir() {
                 files.push((path, target));
                 continue;
             }
             there.make(remote, &target).await?;
-            let mut inside = fs::read_dir(&path).await?;
-            while let Some(child) = inside.next_entry().await? {
+            let mut children = fs::read_dir(&path).await?;
+            while let Some(child) = children.next_entry().await? {
                 // Links are not followed, they could loop.
-                if !child.file_type().await?.is_symlink() {
-                    todo.push((child.path(), target.clone()));
+                if !child.file_type().await?.is_symlink() && skip.wants(&child.file_name().to_string_lossy()) {
+                    todo.push((child.path(), target.clone(), false));
                 }
             }
         }
@@ -759,7 +1021,13 @@ async fn plan_uploads(remote: &mut Remote, items: Vec<Item>, into: String) -> Re
     Ok(trips)
 }
 
-async fn plan_relays(from: &mut Remote, to: &mut Remote, items: Vec<Item>, into: String) -> Result<Vec<Trip>> {
+async fn plan_relays(
+    from: &mut Remote,
+    to: &mut Remote,
+    items: Vec<Item>,
+    into: String,
+    skip: &Skip,
+) -> Result<Vec<Trip>> {
     let mut there = There::default();
     let mut trips = Vec::new();
     for item in items {
@@ -767,7 +1035,7 @@ async fn plan_relays(from: &mut Remote, to: &mut Remote, items: Vec<Item>, into:
         let target = join(&into, base_name(&item.path));
         let mut files = Vec::new();
         if is_dir(from, &item).await? {
-            for (inside, dir, entries) in tree(from, &item.path).await? {
+            for (inside, dir, entries) in tree(from, &item.path, skip).await? {
                 let place =
                     format!("{target}{}", if inside.is_empty() { "" } else { "/" }) + inside.trim_start_matches('/');
                 there.make(to, &place).await?;

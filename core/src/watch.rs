@@ -88,7 +88,7 @@ fn is_noise(path: &Path) -> bool {
         _ => false,
     });
     let name = path.file_name().map(|name| name.to_string_lossy().to_lowercase()).unwrap_or_default();
-    let ends = [".swp", ".swx", ".tmp", ".crdownload", ".part", ".rivpart", "~"];
+    let ends = [".swp", ".swx", ".tmp", ".crdownload", ".part", "~"];
     inside
         || ends.iter().any(|end| name.ends_with(end))
         || ["~$", ".#", ".ds_store", "thumbs.db"].iter().any(|start| name.starts_with(start))
