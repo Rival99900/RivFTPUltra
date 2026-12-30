@@ -42,6 +42,7 @@ _Transfers that tell the truth, **SCP**, and **sixteen** new functions._
 - **Files fetched from a console** were marked _"Failed"_ although they had arrived in full. Its server hangs up without the usual last word, and the app took it for a cut, started again, and gave up.
 - **An upload** that had arrived in full is no longer sent again after a cut.
 - **An older file** that is open in another program, or that an antivirus is reading, no longer makes the transfer fail at once.
+- **A question about a file** that was paused, then resumed at once, could be taken for _"Keep the old one"_.
 - **SSH servers without SFTP** kept the app waiting for _45 seconds_ before the answer.
 - **In French,** a question mark could start a line alone.
 

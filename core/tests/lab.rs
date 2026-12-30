@@ -1193,6 +1193,18 @@ async fn ssh_without_sftp_still_works() {
     small_site(&bench, "scp", &dir, &[(odd, "one"), ("sub/two.txt", "two")]).await;
     assert_eq!(std::fs::read_to_string(disk.join(odd)).unwrap(), "one");
     assert!(!disk.join("bad").exists());
+    // The rights of a file that is sent are the ones that the server gives to any new file.
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |name: &str| std::fs::metadata(disk.join(name)).unwrap().permissions().mode() & 0o777;
+    std::fs::write(bench.dir.path().join("sent"), "sent").unwrap();
+    let items = json!([{ "path": bench.dir.path().join("sent"), "kind": "file" }]);
+    bench.call("transfer.start", json!({ "session": "scp", "way": "upload", "items": items, "into": dir })).await;
+    assert_eq!(bench.settle().await[0]["state"], "done");
+    bench.call("remote.raw", json!({ "session": "scp", "path": dir, "line": "touch usual" })).await;
+    assert_eq!(mode("sent"), mode("usual"));
+    for name in ["sent", "usual"] {
+        std::fs::remove_file(disk.join(name)).unwrap();
+    }
     let list = bench.list("scp", &dir).await;
     assert_eq!(names(&list), [odd, "sub"]);
     bench

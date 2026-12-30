@@ -432,6 +432,9 @@ impl Transfers {
             *job.answer.lock().unwrap() = Some(send);
             self.set(&job, State::Conflict, None);
             choice = tokio::select! {
+                // After a pause, the next question takes the place of this one, which then looks
+                // like an answer: the pause must be seen first.
+                biased;
                 () = cancel.cancelled() => return,
                 answer = receive => answer.unwrap_or(Choice::Skip),
             };

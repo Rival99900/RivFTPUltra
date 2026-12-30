@@ -270,8 +270,9 @@ impl Scp {
             channel.exec(true, line).await.map_err(|error| ssh_error(&error))?;
             let mut stream = channel.into_stream();
             agreed(&mut stream).await?;
-            // The name in this line is not used: the command already has the full path.
-            stream.write_all(format!("C0644 {size} file\n").as_bytes()).await?;
+            // The name in this line is not used: the command already has the full path. The rights are
+            // the widest ones, from which the server takes away what its own settings forbid.
+            stream.write_all(format!("C0666 {size} file\n").as_bytes()).await?;
             stream.flush().await?;
             agreed(&mut stream).await?;
             let mut body = source.take(size);

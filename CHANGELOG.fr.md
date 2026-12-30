@@ -42,6 +42,7 @@ _Des transferts qui disent la vérité, le **SCP**, et **seize** nouvelles fonct
 - **Des fichiers récupérés sur une console** étaient marqués _« Échec »_ alors qu’ils étaient arrivés en entier. Son serveur raccroche sans le dernier mot habituel, et l’appli croyait à une coupure, recommençait, puis abandonnait.
 - **Un envoi** arrivé en entier n’est plus renvoyé après une coupure.
 - **Un ancien fichier** ouvert dans un autre logiciel, ou lu par un antivirus, ne fait plus échouer le transfert aussitôt.
+- **Une question sur un fichier** mise en pause, puis reprise aussitôt, pouvait être prise pour _« Garder l’ancien »_.
 - **Les serveurs SSH sans SFTP** faisaient attendre _45 secondes_ avant la réponse.
 - **Un point d’interrogation** pouvait commencer une ligne tout seul.
 

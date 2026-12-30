@@ -174,6 +174,8 @@ CONF
   launch sshd "$(command -v sshd)" -D -f "$LAB/sshd.conf"
   # The same without SFTP, and with its own process number.
   sed -e 's/2105/2108/' -e '/^Subsystem/d' -e 's/sshd-daemon/scp-daemon/' "$LAB/sshd.conf" > "$LAB/scp.conf"
+  # Like the others, it lets the tests change the files that arrive.
+  echo 'ForceCommand umask 000; eval "$SSH_ORIGINAL_COMMAND"' >> "$LAB/scp.conf"
   launch scp "$(command -v sshd)" -D -f "$LAB/scp.conf"
 
   launch console python3 "$HERE/console.py" 2106 "$LAB/console"
