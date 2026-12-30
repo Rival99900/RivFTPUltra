@@ -48,11 +48,12 @@ p.versions {
 
   h3,
   h4 {
-    margin-top: 6px;
+    margin: 12px 0 0;
   }
 
   h4 {
-    font: 650 14px var(--text);
+    font: 650 17px var(--title);
+    color: var(--water);
   }
 
   ul,

@@ -2,58 +2,60 @@
 
 ## 1.3.0
 
-Transfers that tell the truth, SCP, and sixteen new functions.
+_Transfers that tell the truth, **SCP**, and **sixteen** new functions._
 
-**Transfers**
+> **No more false "Failed".** A file that has arrived in full is a success, even when the console hangs up without a goodbye. And it keeps **its own name** from start to finish.
 
-- A file comes down under its own name from the first byte. The temporary `.rivpart` extension is gone.
-- When a file replaces another one, the older one stays whole until the new one has arrived.
-- The room on the disk is checked before the transfer starts.
+### **Transfers**
+
+- **Real names:** a file comes down under its own name from the first byte. The temporary `.rivpart` extension is **gone**.
+- **Safer replacements:** the older file stays whole until the new one has arrived.
+- **Room first:** the free space on the disk is checked _before_ the transfer starts.
 - **When everything is finished,** the app can close, or the computer can sleep or turn off, after a countdown that you can stop.
 - **Transfers that were not finished** wait on the home page after a restart, and go on from where they stopped.
-- A transfer that waits can go first, and all the failed ones start again with one click.
+- **Go first:** a transfer that waits can pass in front of the others, and all the failed ones start again with one click.
 - **Names that never travel:** `node_modules`, `*.psd` or your own, left behind when a folder is sent, fetched or compared.
 
-**Servers**
+### **Servers**
 
-- **SCP,** for routers, boxes and small devices that have SSH without SFTP. The app switches to it by itself when SFTP is missing.
+- **SCP,** for routers, boxes and small devices that have SSH without SFTP. The app switches to it _by itself_ when SFTP is missing.
 - **Commands on SSH servers,** in the folder that is open.
-- **Lock a server:** look and download, and nothing can be changed there by mistake. A saved server can open locked each time.
+- **Lock a server:** look and download, and _nothing_ can be changed there by mistake. A saved server can open locked each time.
 - **Speed test:** how fast the server really goes, and the time that a gigabyte would take.
 - **Save my console:** a dated copy of the saves, trophies and captures, with their size.
 
-**Files**
+### **Files**
 
-- **See the differences** between two versions of a text, line by line, also before replacing a file.
+- **See the differences** between two versions of a text, line by line, also _before_ replacing a file.
 - **Make both sides identical** from the comparison, after a look at what goes, what comes and what leaves for the bin.
 - **Weigh the folders:** their size in the list, which can be sorted by it.
 - **Select by name** with a pattern such as `*.jpg`, and invert the selection.
-- Sounds and videos play in the app.
+- **Sounds and videos** play in the app.
 
-**The app**
+### **The app**
 
-- One-click tasks can start on their own, every hour, day or week, while the app is open.
-- The text and the buttons can be larger or smaller, in the settings or with <kbd>Ctrl</kbd> <kbd>+</kbd>.
+- **One-click tasks can start on their own,** every hour, day or week, _while the app is open_.
+- **Size of the text:** everything can be larger or smaller, in the settings or with <kbd>Ctrl</kbd> <kbd>+</kbd>.
 
-**Fixed**
+### **Fixed**
 
-- Files fetched from a console were marked "Failed" although they had arrived in full. Its server hangs up without the usual last word, and the app took it for a cut, started again, and gave up.
-- An upload that had arrived in full is no longer sent again after a cut.
-- An older file that is open in another program, or that an antivirus is reading, no longer makes the transfer fail at once.
-- SSH servers without SFTP kept the app waiting for 45 seconds before the answer.
-- In French, a question mark could start a line alone.
+- **Files fetched from a console** were marked _"Failed"_ although they had arrived in full. Its server hangs up without the usual last word, and the app took it for a cut, started again, and gave up.
+- **An upload** that had arrived in full is no longer sent again after a cut.
+- **An older file** that is open in another program, or that an antivirus is reading, no longer makes the transfer fail at once.
+- **SSH servers without SFTP** kept the app waiting for _45 seconds_ before the answer.
+- **In French,** a question mark could start a line alone.
 
 ## 1.2.0
 
 Updates inside the app, fourteen new tools, and an iPhone source that works.
 
-**Updates**
+### **Updates**
 
 - The update button installs the new version by itself, and first shows what is new. It also works for the portable version for Windows, the `.deb` packages and Android.
 - On iPhone and iPad, it opens SideStore, AltStore or LiveContainer on the new version.
 - **What's new** is in the settings, and appears once after each update.
 
-**The toolbox**
+### **The toolbox**
 
 - **What changed?** remembers a folder, then tells what was added, changed or deleted since.
 - **Recently changed:** the files of the last day, week or month, wherever they are.
@@ -64,7 +66,7 @@ Updates inside the app, fourteen new tools, and an iPhone source that works.
 - **Warn me:** a message when something arrives, changes or leaves a folder.
 - **One-click tasks:** send a folder or save a dated copy, from the home page.
 
-**Files**
+### **Files**
 
 - **History:** what you renamed, moved, created or deleted, with a way back. <kbd>Ctrl</kbd> <kbd>Z</kbd> undoes the last action.
 - **Follow live:** the lines of a journal appear as they are written.
@@ -73,7 +75,7 @@ Updates inside the app, fourteen new tools, and an iPhone source that works.
 - <kbd>Ctrl</kbd> <kbd>V</kbd> turns a screenshot, a text or files copied in another program into files.
 - `Thumbs.db`, `.DS_Store` and others can stay behind when a folder is sent.
 
-**Fixed**
+### **Fixed**
 
 - SideStore and AltStore refused the source: its dates were written in a way they cannot read. The buttons of the README now open the right app.
 - The IPA is rebuilt in the shape that sideloading tools expect, and is read again before it is published.
@@ -83,7 +85,7 @@ Updates inside the app, fourteen new tools, and an iPhone source that works.
 
 Consoles, hidden files, and many small things that were missing.
 
-**Consoles**
+### **Consoles**
 
 - **Folders of the console:** saves and trophies of each account, installed games, updates, screenshots, GoldHEN, Apollo, homebrew and USB keys, one click away.
 - Folders such as `CUSA90001` show the name of the game, and its cover in the gallery. The filter finds games by their name too.
@@ -91,14 +93,14 @@ Consoles, hidden files, and many small things that were missing.
 - Folders that the console needs to start ask for a clear yes before they are changed or deleted.
 - The bin of a console is on the same disk as what was deleted, so that it also works on USB keys.
 
-**Hidden files**
+### **Hidden files**
 
 - **Find every hidden file** looks through the folder you are in, or the whole server.
 - What a server leaves out of its lists because it cannot describe it now appears, marked "name only". Many console servers do this.
 - Servers that only understand `LIST -a`, or whose `MLSD` stops at one bad item, are now read in full.
 - "Look deeper" knows the usual names of consoles.
 
-**Files**
+### **Files**
 
 - **Properties:** the real size of folders, what they contain, the owner, the full path and the SHA-256, on both sides.
 - The search also finds words inside the files.
@@ -108,7 +110,7 @@ Consoles, hidden files, and many small things that were missing.
 - <kbd>Space</kbd> looks at a file. A finished transfer can show its folder.
 - A saved server can be duplicated, or changed without connecting. A search appears when there are many of them.
 
-**Fixed**
+### **Fixed**
 
 - Adding a favorite, or changing a server that had just been used, failed with "invalid type: floating point".
 - Trying again after a failed connection saved the same server twice.

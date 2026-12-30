@@ -71,7 +71,8 @@ export function releaseNotes(number, news, names) {
   });
   return [
     ...(missing ? ['> Some files are still being built. They appear here by themselves.', ''] : []),
-    news,
+    // On the page of a release, nothing stands above these titles: they can be larger.
+    news.replace(/^### /gm, '## '),
     '',
     '## Download',
     '',
@@ -100,7 +101,8 @@ export const plain = (text) =>
   text
     .replace(/<[^>]+>/g, '')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/^#+ /gm, '')
+    .replace(/^(#+|>) /gm, '')
+    .replace(/(?<!\w)_([^_\n]+)_(?!\w)/g, '$1')
     .replace(/^- /gm, '• ')
     .replace(/\*\*|`/g, '');
 

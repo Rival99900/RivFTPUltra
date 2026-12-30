@@ -45,5 +45,5 @@ it('has the same versions in both changelogs', () => {
     newsFromChangelog(readFileSync(file, 'utf8')),
   );
   expect(french.map((item) => item.version)).toEqual(english.map((item) => item.version));
-  expect(english[0].notes).not.toContain('## ');
+  expect(english[0].notes).not.toMatch(/^## /m);
 });

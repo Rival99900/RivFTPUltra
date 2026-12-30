@@ -92,7 +92,13 @@ it('writes a source that SideStore and AltStore can read', () => {
   expect(app.versions[0].size).toBe(3);
   for (const key of ['name', 'bundleIdentifier', 'developerName', 'localizedDescription', 'iconURL'])
     expect(app, key).toHaveProperty(key);
-  expect(plain('## Title')).toBe('Title');
+  expect(plain('### **Title**\n\n> _Soft **bold**_ in node_modules')).toBe(
+    'Title\n\nSoft bold in node_modules',
+  );
+});
+
+it('has large titles on the page of the release', () => {
+  expect(releaseNotes('1.1.0', '### **Files**\n\n- A', [])).toContain('\n## **Files**\n\n- A\n');
 });
 
 it('gives the source to each store of the iPhone', () => {
