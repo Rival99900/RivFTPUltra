@@ -22,7 +22,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost https://api.github.com https://raw.githubusercontent.com",
+      "csp": "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost https://api.github.com https://raw.githubusercontent.com",
       "dangerousDisableAssetCspModification": ["style-src"]
     }
   },
@@ -30,7 +30,7 @@
     "active": true,
     "targets": "all",
     "category": "Utility",
-    "shortDescription": "FTP, FTPS and SFTP client that shows hidden files",
+    "shortDescription": "FTP, FTPS, SFTP and SCP client that shows hidden files",
     "copyright": "Copyright (c) 2026 Rival99900",
     "icon": [
       "icons/32x32.png",

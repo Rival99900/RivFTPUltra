@@ -191,6 +191,11 @@
   details .check {
     margin-top: 14px;
   }
+
+  .check small {
+    display: block;
+    color: var(--ink-2);
+  }
 }
 
 .fields {
@@ -283,5 +288,31 @@ summary {
 
   input {
     width: min(220px, 50%);
+  }
+}
+
+/* What the last visit left in the middle: the first thing to see, and quick to answer. */
+.unfinished {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 24px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--water-soft);
+
+  > .icon {
+    flex: none;
+    margin-right: 4px;
+    color: var(--water);
+  }
+
+  .server-text {
+    flex: 1 1 180px;
+  }
+
+  small {
+    color: var(--ink-2);
   }
 }

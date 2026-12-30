@@ -22,6 +22,7 @@ import {
   favoritesOf,
   go,
   goUp,
+  invertSelection,
   isConsole,
   label,
   linkOf,
@@ -35,6 +36,8 @@ import {
   pasteFromSystem,
   remove,
   rename,
+  selectByName,
+  setReadOnly,
   take,
   targets,
   titleOf,
@@ -42,10 +45,12 @@ import {
   transferSelection,
   travel,
   unpack,
+  weighFolders,
 } from '../lib/actions';
 import { undoLast } from '../lib/history';
 import { askNote, noteOf, notesKey } from '../lib/notes';
 import { beginDrag } from '../lib/drag';
+import { textsOf } from '../lib/texts';
 import {
   baseName,
   crumbs,
@@ -121,8 +126,8 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
         (entry.name.toLowerCase().includes(text) ||
           titleOf(titles, pane.path, entry.name)?.toLowerCase().includes(text)),
     );
-    return sortEntries(seen, pane.sort, pane.ascending);
-  }, [all, titles, pane.path, pane.filter, pane.hidden, pane.sort, pane.ascending]);
+    return sortEntries(seen, pane.sort, pane.ascending, pane.weights);
+  }, [all, titles, pane.path, pane.filter, pane.hidden, pane.sort, pane.ascending, pane.weights]);
 
   const gallery = pane.view === 'gallery';
   const across = gallery ? Math.max(1, Math.floor((box.width - 16) / TILE.width)) : 1;
@@ -207,6 +212,10 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
     { label: t('refresh'), shortcut: 'F5', run: () => void load(tab.id, side) },
     { label: t('goTo'), shortcut: 'Ctrl L', run: askPath },
     { label: t('copyPath'), run: () => void copyPath(pane.path) },
+    { label: t('weigh'), run: () => void weighFolders(tab.id, side) },
+    null,
+    { label: t('selectLike'), shortcut: 'Ctrl Shift A', run: () => selectByName(tab.id, side) },
+    { label: t('invertSelection'), shortcut: 'Ctrl I', run: () => invertSelection(tab.id, side) },
     ...(pane.future.length > 0
       ? [{ label: t('forward'), shortcut: 'Alt →', run: () => travel(tab.id, side, 'forward') }]
       : []),
@@ -230,6 +239,7 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
     const allFiles = chosen.every((item) => !isFolder(item.entry));
     const outside = file && !mobile;
     const zip = file && /\.zip$/i.test(file.entry.name) ? file : null;
+    const texts = textsOf(page, bank, chosen);
     const grows = file && remote && /log|\.(txt|out|err|csv)$/i.test(file.entry.name) ? file : null;
     return [
       { label: t(sendLabel), shortcut: 'Ctrl ⏎', run: () => transferSelection(page.id, bank) },
@@ -253,6 +263,7 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
         : remote
           ? [{ label: t('pack'), run: () => pack(chosen) }]
           : []),
+      ...(texts ? [{ label: t('texts'), run: () => openDialog({ kind: 'texts', ...texts }) }] : []),
       ...(grows ? [{ label: t('follow'), run: () => openDialog({ kind: 'follow', target: grows }) }] : []),
       ...(one ? [{ label: t(noteOf(one) ? 'noteChange' : 'noteEdit'), run: () => askNote(one) }] : []),
       null,
@@ -372,6 +383,8 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
     else if (event.key === 'F2' && index >= 0) rename(target(rows[index]));
     else if (event.key === 'Delete') remove(chosen(), event.shiftKey);
     else if (event.key === 'F5') void load(tab.id, side);
+    else if (control && event.shiftKey && key === 'a') selectByName(tab.id, side);
+    else if (control && key === 'i') invertSelection(tab.id, side);
     else if (control && key === 'a') patch({ selected: new Set(rows.map((entry) => entry.name)) });
     else if (control && (key === 'c' || key === 'x')) take(chosen(), key === 'x');
     else if (control && key === 'v') {
@@ -485,6 +498,25 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
             <span className="cut">{name}</span>
           )}
         </h2>
+        {remote && session.readOnly && (
+          <button
+            className="chip locked"
+            title={t('lockChip')}
+            aria-label={t('lockChip')}
+            onClick={() =>
+              openDialog({
+                kind: 'confirm',
+                title: t('unlockTitle'),
+                help: t('unlockHelp'),
+                confirm: t('unlock'),
+                done: () => void setReadOnly(tab.id, false),
+              })
+            }
+          >
+            <Icon name="lock" size={15} />
+            {t('locked')}
+          </button>
+        )}
         {remote ? (
           <button
             className={session.info.encryption ? 'chip safe' : 'chip open'}
@@ -720,7 +752,13 @@ export function Pane({ page, bank }: { page: Tab; bank: Side }) {
                     )}
                   </span>
                   <span className="col-size">
-                    {folder || entry.hidden === 'closed' ? '' : formatSize(entry.size, lang)}
+                    {folder
+                      ? entry.name in pane.weights
+                        ? formatSize(pane.weights[entry.name], lang)
+                        : pane.weighing && '…'
+                      : entry.hidden === 'closed'
+                        ? ''
+                        : formatSize(entry.size, lang)}
                   </span>
                   {!gallery && <span className="col-mtime">{formatDate(entry.mtime, lang)}</span>}
                   {!gallery && remote && <span className="col-mode">{formatMode(entry.mode)}</span>}

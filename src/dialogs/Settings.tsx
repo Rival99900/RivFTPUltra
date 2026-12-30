@@ -4,6 +4,7 @@ import type { Key } from '../i18n/en';
 import { saveSettings } from '../lib/actions';
 import { keyText, openDialog, useStore, type Settings } from '../lib/store';
 import { checkUpdate } from '../lib/update';
+import { ZOOMS } from '../lib/zoom';
 import { SupportCard } from '../parts/Support';
 import { Modal } from './Modal';
 
@@ -12,6 +13,7 @@ type Switch = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }
 export function SettingsDialog() {
   const t = useText();
   const settings = useStore((state) => state.settings);
+  const mobile = useStore((state) => state.mobile);
   const [checking, setChecking] = useState(false);
   const choice = <K extends keyof Settings>(key: K, value: Settings[K], text: string) => (
     <button
@@ -53,6 +55,24 @@ export function SettingsDialog() {
             {choice('theme', 'dark', t('themeDark'))}
           </div>
         </div>
+        {!mobile && (
+          <label className="setting">
+            <span>
+              {t('zoom')}
+              <small>{keyText('Ctrl +, Ctrl −, Ctrl 0')}</small>
+            </span>
+            <select
+              value={settings.zoom}
+              onChange={(event) => saveSettings({ zoom: Number(event.target.value) })}
+            >
+              {ZOOMS.map((size) => (
+                <option key={size} value={size}>
+                  {size} %
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {check('reopen', 'reopenPages', 'reopenPagesHelp')}
       </section>
       <section className="group">
@@ -61,6 +81,18 @@ export function SettingsDialog() {
         {check('hiddenLocal', 'showHiddenLocal')}
         {check('trash', 'useTrash', 'useTrashHelp')}
         {check('skipJunk', 'skipJunk', 'skipJunkHelp')}
+        <label className="setting tall">
+          <span>
+            {t('skipNames')}
+            <small>{t('skipNamesHelp')}</small>
+          </span>
+          <input
+            value={settings.skipNames}
+            spellCheck={false}
+            placeholder="node_modules, *.psd"
+            onChange={(event) => saveSettings({ skipNames: event.target.value })}
+          />
+        </label>
       </section>
       <section className="group">
         <h3>{t('transfers')}</h3>
@@ -128,6 +160,9 @@ const shortcuts: [string, Key][] = [
   ['Ctrl C, Ctrl X, Ctrl V', 'copyPaste'],
   ['Ctrl Z', 'undoLast'],
   ['Ctrl A', 'selectAll'],
+  ['Ctrl I', 'invertSelection'],
+  ['Ctrl Shift A', 'selectLike'],
+  ['Ctrl +, Ctrl −, Ctrl 0', 'zoom'],
   ['Ctrl H', 'showHidden'],
   ['Ctrl L', 'goTo'],
   ['F5', 'refresh'],

@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs';
 import { expect, settings, test, tooWide } from './person';
 
 /** An invented PS4, see `make_tree` in tests/servers/console.py. */
@@ -137,9 +138,28 @@ for (const [lang, width, height] of [
     await page.locator('.toolbar button').first().click();
     await expect(person.dialog().locator('.spot').first()).toBeVisible();
     expect(await tooWide(page), 'folders of the console').toEqual([]);
+    await person
+      .dialog()
+      .getByRole('button', { name: /Save my console|Sauvegarder ma console/ })
+      .click();
+    await expect(person.dialog().locator('.picks .check').first()).toBeVisible();
+    expect(await tooWide(page), 'copy of the console').toEqual([]);
     await page.keyboard.press('Escape');
     await person.goTo('/');
     await page.locator('.toolbar .amber').click();
     await expect(person.dialog().locator('.result')).not.toHaveCount(0);
     expect(await tooWide(page), 'hidden files').toEqual([]);
   });
+
+test('the saves of a console are copied in a dated folder', async ({ page, person }) => {
+  await page.locator('.tools-button').click();
+  await person.dialog('Toolbox').getByText('Save my console', { exact: true }).click();
+  const dialog = person.dialog('Save my console');
+  await expect(dialog.getByRole('checkbox', { name: /Saves/ }).first()).toBeChecked();
+  await expect(dialog.locator('.picks')).not.toContainText('…');
+  await dialog.getByRole('button', { name: /^Copy here/ }).click();
+  await expect
+    .poll(() => readdirSync(person.computer.home).some((name) => name.startsWith('My PS4 2')))
+    .toBe(true);
+  await expect(page.locator('.job.failed')).toHaveCount(0);
+});

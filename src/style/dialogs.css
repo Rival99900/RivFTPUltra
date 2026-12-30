@@ -320,7 +320,7 @@ input.octal {
 
 .difference {
   display: grid;
-  grid-template-columns: 30px 30px minmax(0, 1fr) auto minmax(120px, auto);
+  grid-template-columns: 30px 30px minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 6px;
   height: 34px;
@@ -344,6 +344,17 @@ input.octal {
     &[aria-pressed='true'] {
       background: var(--water);
       color: var(--water-ink);
+    }
+
+    &.leaves {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 0 8px;
+      color: var(--bad);
+      background: var(--bad-soft);
+      font-size: 13px;
+      white-space: nowrap;
     }
   }
 
@@ -537,10 +548,15 @@ section > .line {
   min-height: 0;
   background: repeating-conic-gradient(var(--bank-2) 0 25%, var(--bank) 0 50%) 0 0 / 22px 22px;
 
-  img {
+  img,
+  video {
     max-width: 100%;
     max-height: 100%;
     min-height: 0;
+  }
+
+  audio {
+    width: min(480px, 90%);
   }
 }
 

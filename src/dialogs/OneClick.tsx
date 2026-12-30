@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useText } from '../i18n';
 import { baseName } from '../lib/format';
 import { say, toast } from '../lib/actions';
-import { addTask, runSaved } from '../lib/saved';
+import { addTask, RHYTHMS, runSaved } from '../lib/saved';
 import { closeDialog, useStore, type Tab } from '../lib/store';
 import type { SavedTask } from '../lib/types';
 import { Modal } from './Modal';
@@ -16,6 +16,7 @@ export function OneClickDialog({ tab }: { tab: Tab }) {
   const { path: remote } = tab.remote;
   const [way, setWay] = useState<SavedTask['way']>('download');
   const [mode, setMode] = useState<SavedTask['mode']>('dated');
+  const [every, setEvery] = useState(0);
   const [name, setName] = useState(baseName(remote) === '/' ? profile.name : baseName(remote));
   const [from, to] = way === 'upload' ? [local, remote] : [remote, local];
   const save = () => {
@@ -29,7 +30,9 @@ export function OneClickDialog({ tab }: { tab: Tab }) {
       mode,
       local,
       remote,
-      lastRun: 0,
+      // The first run is for the person to see.
+      lastRun: every ? Math.floor(Date.now() / 1000) : 0,
+      every,
     };
     addTask(task);
     closeDialog();
@@ -72,6 +75,17 @@ export function OneClickDialog({ tab }: { tab: Tab }) {
           </label>
         ))}
       </fieldset>
+      <label>
+        {t('taskEvery')}
+        <select value={every} onChange={(event) => setEvery(Number(event.target.value))}>
+          {RHYTHMS.map((hours) => (
+            <option key={hours} value={hours}>
+              {t(`every_${hours}`)}
+            </option>
+          ))}
+        </select>
+        {every > 0 && <small className="hint">{t('taskEveryHelp')}</small>}
+      </label>
       <footer>
         <button type="button" className="soft" onClick={closeDialog}>
           {t('cancel')}

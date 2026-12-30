@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { useText } from '../i18n';
 import type { Key } from '../i18n/en';
 import { answerConflicts, controlJobs } from '../lib/actions';
+import { family } from '../parts/Icon';
 import { formatDate, formatSize } from '../lib/format';
-import { useStore } from '../lib/store';
+import { openDialog, useStore } from '../lib/store';
 import type { Job } from '../lib/types';
 import { Modal } from './Modal';
 
@@ -16,6 +17,9 @@ export function Conflicts({ jobs }: { jobs: Job[] }) {
   const { existing } = job;
   const ids = all ? jobs.map((item) => item.id) : [job.id];
   const unfinished = existing !== null && existing.size > 0 && existing.size < job.size;
+  // Between two servers, one of the paths is not known here.
+  const small = job.size < 2e6 && (existing?.size ?? 0) < 2e6;
+  const readable = job.way !== 'relay' && small && ['code', 'plain'].includes(family(job.name));
   const answer = (choice: string, text: Key, style = 'soft') => (
     <button type="button" className={style} onClick={() => void answerConflicts(ids, choice)}>
       {t(text)}
@@ -48,6 +52,20 @@ export function Conflicts({ jobs }: { jobs: Job[] }) {
         {side('conflictHere', existing?.size ?? 0, existing?.mtime ?? null)}
         {side('conflictNew', job.size, job.mtime)}
       </div>
+      {readable && (
+        <button
+          type="button"
+          className="soft"
+          onClick={() => {
+            const there = { session: job.from ?? job.session, path: job.remote, place: t('conflictServer') };
+            const here = { session: null, path: job.local, place: t('thisComputer') };
+            const [before, after] = job.way === 'download' ? [here, there] : [there, here];
+            openDialog({ kind: 'texts', before, after });
+          }}
+        >
+          {t('texts')}
+        </button>
+      )}
       {jobs.length > 1 && (
         <label className="check">
           <input type="checkbox" checked={all} onChange={(event) => setAll(event.target.checked)} />

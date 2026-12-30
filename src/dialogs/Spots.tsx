@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { useText } from '../i18n';
 import type { Key } from '../i18n/en';
 import { complain, go, runTask, toggleFavorite } from '../lib/actions';
-import { closeDialog, patchPane, set, useStore, type Tab } from '../lib/store';
+import { closeDialog, openDialog, patchPane, set, useStore, type Tab } from '../lib/store';
 import type { Spot } from '../lib/types';
 import { Icon, type IconName } from '../parts/Icon';
 import { Modal } from './Modal';
 
-const icons: Record<string, IconName> = {
+export const icons: Record<string, IconName> = {
   saves: 'save',
   saves5: 'save',
   trophies: 'trophy',
@@ -86,7 +86,20 @@ export function Spots({ tab }: { tab: Tab }) {
 
   return (
     <Modal title={t('spots')} size="sheet">
-      <p>{t('spotsHelp')}</p>
+      <div className="line wrap">
+        <p>{t('spotsHelp')}</p>
+        <button
+          type="button"
+          className="soft"
+          onClick={() => {
+            closeDialog();
+            openDialog({ kind: 'keep', tab: tab.id });
+          }}
+        >
+          <Icon name="save" />
+          {t('keep')}
+        </button>
+      </div>
       {spots === null && <progress aria-label={t('spots')} />}
       {spots?.length === 0 && <p className="hint">{t('spotsNone')}</p>}
       {spots && (

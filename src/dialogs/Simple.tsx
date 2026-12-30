@@ -34,6 +34,7 @@ export function Ask({ dialog }: { dialog: Of<'ask'> }) {
           ref={input}
           type={dialog.secret ? 'password' : 'text'}
           value={value}
+          placeholder={dialog.placeholder}
           spellCheck={false}
           autoComplete="off"
           onChange={(event) => setValue(event.target.value)}

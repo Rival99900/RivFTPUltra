@@ -13,7 +13,10 @@ import {
   load,
   openTrash,
   refresh,
+  selectByName,
+  setReadOnly,
   toggleLive,
+  weighFolders,
 } from '../lib/actions';
 import { bankOf, closeDialog, openDialog, patchPane, set, useStore } from '../lib/store';
 import { Modal } from './Modal';
@@ -46,6 +49,26 @@ export function Palette() {
         { name: t('recent'), run: () => openDialog({ kind: 'recent', tab: id }) },
         { name: t('health'), run: () => openDialog({ kind: 'health', tab: id }) },
         { name: t('twins'), run: () => openDialog({ kind: 'twins', tab: id }) },
+        { name: t('speed'), run: () => openDialog({ kind: 'speed', tab: id }) },
+        ...(isConsole(id) ? [{ name: t('keep'), run: () => openDialog({ kind: 'keep', tab: id }) }] : []),
+        {
+          name: t(tab.session.readOnly ? 'unlock' : 'lock'),
+          run: () => void setReadOnly(id, !tab.session.readOnly),
+        },
+        {
+          name: t('weigh'),
+          run: () => {
+            const bank = bankOf(tab, side);
+            void weighFolders(bank.tab.id, bank.side);
+          },
+        },
+        {
+          name: t('selectLike'),
+          run: () => {
+            const bank = bankOf(tab, side);
+            selectByName(bank.tab.id, bank.side);
+          },
+        },
         { name: t('oneClick'), run: () => openDialog({ kind: 'oneClick', tab: id }) },
         { name: t('history'), run: () => set({ dock: 'history' }) },
         { name: t(tab.alarm ? 'alarmStop' : 'alarm'), run: () => void attempt(() => toggleAlarm(id)) },

@@ -22,7 +22,7 @@ export interface Entry {
   hidden: Hidden | null;
 }
 
-export type Protocol = 'auto' | 'ftp' | 'ftps' | 'ftps-implicit' | 'sftp';
+export type Protocol = 'auto' | 'ftp' | 'ftps' | 'ftps-implicit' | 'sftp' | 'scp';
 export type Template = 'website' | 'ssh' | 'console' | 'nas' | 'other';
 
 export interface Profile {
@@ -42,6 +42,8 @@ export interface Profile {
   parallel: number;
   active: boolean;
   savePassword: boolean;
+  /** Look and download, without ever changing anything there. */
+  readOnly: boolean;
   color: string;
   webAddress: string;
   bookmarks: string[];
@@ -66,6 +68,7 @@ export interface Session {
   profile: Profile;
   home: string;
   info: ServerInfo;
+  readOnly: boolean;
 }
 
 export interface EngineError {
@@ -95,6 +98,8 @@ export interface Job {
   mtime: number | null;
   /** Both sides gave the same SHA-256. */
   verified: boolean;
+  /** The size that the server had promised, when the file turned out to have another one. */
+  announced: number | null;
   existing: Entry | null;
 }
 
@@ -146,6 +151,19 @@ export interface SavedTask {
   /** Only what is newer, or a new dated folder each time. */
   mode: 'newer' | 'dated';
   lastRun: number;
+  /** The hours between two runs on its own, while the app is open. 0 when only a click starts it. */
+  every?: number;
+}
+
+/** A transfer that the last visit left in the middle. */
+export interface Unfinished {
+  profile: string;
+  way: 'upload' | 'download';
+  local: string;
+  remote: string;
+  size: number;
+  mtime: number | null;
+  choice: string;
 }
 
 /** The list of a folder at one moment. */

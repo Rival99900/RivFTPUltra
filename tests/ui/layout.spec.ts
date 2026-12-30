@@ -20,7 +20,13 @@ for (const [size, width, height] of [
         savePassword: false,
       };
       await person.engine('settings.save', { settings });
-      await person.engine('profile.save', { profile });
+      const { profile: known } = await person.engine('profile.save', { profile });
+      const names = 'a-file-with-quite-a-long-name-'.repeat(4);
+      const ends = { profile: known.id, way: 'download', local: `/home/${names}`, remote: `/${names}` };
+      const left = { ...ends, size: 3e9, mtime: null, choice: 'resume' };
+      const task = { ...ends, id: 't', name: names, mode: 'dated', lastRun: Date.now() / 1000, every: 168 };
+      await person.engine('memo.save', { name: 'left', value: [left, left, left, left] });
+      await person.engine('memo.save', { name: 'tasks', value: [task] });
       await page.reload();
       await expect(page.locator('html')).toHaveAttribute('lang', lang);
       expect(await tooWide(page)).toEqual([]);
@@ -42,7 +48,7 @@ for (const [size, width, height] of [
       const disk = workFolder('pureftpd', `wide-${width}-${lang}`);
       for (const root of [person.computer.home, disk]) {
         mkdirSync(`${root}/${deep}`, { recursive: true });
-        writeFileSync(`${root}/${deep}/${file}`, 'hello');
+        writeFileSync(`${root}/${deep}/${file}`, root === disk ? 'word '.repeat(90) : 'hello');
       }
       for (const [bank, root] of [
         ['remote', `/work/wide-${width}-${lang}`],
@@ -78,12 +84,12 @@ for (const [size, width, height] of [
       const count = await cards.count();
       await page.keyboard.press('Escape');
       // All but the alarm and the history, which open no window.
-      for (const index of [0, 1, 2, 3, 4, 6]) {
+      for (const index of [0, 1, 2, 3, 4, 6, 9]) {
         expect(index).toBeLessThan(count);
         await toolbox.click();
         await cards.nth(index).click();
         await expect(page.locator('.tools')).toHaveCount(0);
-        const start = person.dialog().locator('form > .line .main');
+        const start = person.dialog().locator('form > .line .main, .gauges ~ footer .main');
         if (await start.count()) {
           await start.click();
           await expect(start).toBeEnabled();
@@ -95,8 +101,25 @@ for (const [size, width, height] of [
         await page.keyboard.press('Escape');
         await expect(person.dialog()).toHaveCount(0);
       }
-      // The menus and the questions about files.
+      // Two texts, and what a comparison proposes.
       const item = page.locator('.bank-local .row').first();
+      await item.click();
+      await toolbox.click();
+      await page
+        .locator('.tools')
+        .last()
+        .getByText(/See the differences|Voir les différences/)
+        .click();
+      await expect(person.dialog().locator('.lines .new')).toBeVisible();
+      expect(await tooWide(page), 'texts').toEqual([]);
+      await page.keyboard.press('Escape');
+      await page.locator('.toolbar button:not([aria-pressed])').nth(2).click();
+      await person.dialog().locator('.main').click();
+      await person.dialog().locator('.mirror button').first().click();
+      expect(await tooWide(page), 'mirror').toEqual([]);
+      await page.keyboard.press('Escape');
+      await expect(person.dialog()).toHaveCount(0);
+      // The menus and the questions about files.
       if (width > 700) {
         await item.click({ button: 'right' });
         expect(await tooWide(page), 'menu').toEqual([]);

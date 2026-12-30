@@ -4,11 +4,18 @@ const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'bas
 
 export type SortKey = 'name' | 'size' | 'mtime' | 'mode';
 
-export function sortEntries(entries: Entry[], key: SortKey, ascending: boolean): Entry[] {
+export function sortEntries(
+  entries: Entry[],
+  key: SortKey,
+  ascending: boolean,
+  weights: Record<string, number> = {},
+): Entry[] {
+  const value = (entry: Entry) =>
+    key === 'name' ? 0 : ((key === 'size' && isFolder(entry) ? weights[entry.name] : entry[key]) ?? 0);
   const rank = (entry: Entry) => (isFolder(entry) ? 0 : 1);
   const compare = (a: Entry, b: Entry) => {
     if (key === 'name') return collator.compare(a.name, b.name);
-    return (a[key] ?? 0) - (b[key] ?? 0) || collator.compare(a.name, b.name);
+    return value(a) - value(b) || collator.compare(a.name, b.name);
   };
   // Folders stay on top whatever the order.
   return [...entries].sort((a, b) => rank(a) - rank(b) || (ascending ? compare(a, b) : compare(b, a)));
@@ -90,11 +97,18 @@ export const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).po
 export function parseAddress(text: string) {
   const match = text
     .trim()
-    .match(/^(?:(ftpes|ftps|ftp|sftp|ssh):\/\/)?(?:([^@/]*)@)?(\[[^\]]+\]|[^:/\s]+)(?::(\d+))?(\/.*)?$/i);
+    .match(/^(?:(ftpes|ftps|ftp|sftp|scp|ssh):\/\/)?(?:([^@/]*)@)?(\[[^\]]+\]|[^:/\s]+)(?::(\d+))?(\/.*)?$/i);
   if (!match) return null;
   const [, scheme, login, host, port, path] = match;
   const [user, password] = (login ?? '').split(/:(.*)/s);
-  const protocols = { ftp: 'auto', ftps: 'ftps', ftpes: 'ftps', sftp: 'sftp', ssh: 'sftp' } as const;
+  const protocols = {
+    ftp: 'auto',
+    ftps: 'ftps',
+    ftpes: 'ftps',
+    sftp: 'sftp',
+    scp: 'scp',
+    ssh: 'sftp',
+  } as const;
   const number = Number(port ?? 0);
   return {
     protocol:
@@ -205,3 +219,21 @@ export const isVital = (path: string) =>
 /** What is typed in the field of a port or of a count, kept between two bounds. */
 export const wholeNumber = (text: string, most: number) =>
   Math.min(most, Math.max(0, Math.trunc(Number(text) || 0)));
+
+/** Both ways of moving files over SSH. */
+export const overSsh = (protocol: string) => /^(sftp|scp)$/i.test(protocol);
+
+/** `*.jpg, photo?` as a test of the whole name. Words without a star are looked for anywhere. */
+export function nameTest(pattern: string): (name: string) => boolean {
+  const tests = pattern
+    .split(/[,;]/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const text = part.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+      const whole = /[*?]/.test(part);
+      const rule = text.replaceAll('*', '.*').replaceAll('?', '.');
+      return new RegExp(whole ? `^${rule}$` : rule, 'is');
+    });
+  return (name) => tests.some((test) => test.test(name));
+}

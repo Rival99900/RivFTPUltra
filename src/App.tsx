@@ -4,6 +4,8 @@ import { lazy, Suspense, useEffect, useRef } from 'react';
 import { Conflicts } from './dialogs/Conflicts';
 import { FollowDialog } from './dialogs/Follow';
 import { ChangesDialog, HealthDialog, RecentDialog, TwinsDialog } from './dialogs/Insight';
+import { Finished } from './dialogs/Finished';
+import { Keep } from './dialogs/Keep';
 import { OneClickDialog } from './dialogs/OneClick';
 import { Palette } from './dialogs/Palette';
 import { PhoneDialog } from './dialogs/Phone';
@@ -12,6 +14,8 @@ import { SettingsDialog, Shortcuts } from './dialogs/Settings';
 import { Ask, Confirm, Identity, Rights } from './dialogs/Simple';
 import { Info } from './dialogs/Info';
 import { Spots } from './dialogs/Spots';
+import { SpeedDialog } from './dialogs/Speed';
+import { Texts } from './dialogs/Texts';
 import { Toolbox } from './dialogs/Toolbox';
 import { NewsDialog, UpdateDialog } from './dialogs/Update';
 import { Work } from './dialogs/Work';
@@ -32,10 +36,12 @@ import {
   transfer,
 } from './lib/actions';
 import { bankOf, findTab, get, keyText, openDialog, set, useStore, type Dialog, type Tab } from './lib/store';
+import { runDue } from './lib/saved';
 import type { Side } from './lib/types';
 import { goBack, keepAwake } from './lib/phone';
 import { useTaskbar } from './lib/taskbar';
 import { checkUpdate, greet } from './lib/update';
+import { applyZoom, stepZoom } from './lib/zoom';
 import { Dock } from './parts/Dock';
 import { Home } from './parts/Home';
 import { Icon, type IconName } from './parts/Icon';
@@ -58,6 +64,7 @@ export function App() {
     document.documentElement.lang = settings.lang;
     document.documentElement.dataset.theme = settings.theme;
   }, [settings]);
+  useEffect(() => applyZoom(settings.zoom), [settings.zoom]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -72,6 +79,10 @@ export function App() {
         w: () => page !== 'home' && closeTab(page),
         d: () => page !== 'home' && void duplicateTab(page),
         tab: () => stepTab(event.shiftKey ? -1 : 1),
+        '+': () => stepZoom(1),
+        '=': () => stepZoom(1),
+        '-': () => stepZoom(-1),
+        '0': () => stepZoom(0),
       };
       // Ctrl 1 is the list of servers, Ctrl 2 the first page, and so on.
       if (/^[1-9]$/.test(key)) {
@@ -80,7 +91,8 @@ export function App() {
       }
       if (!actions[key]) return;
       event.preventDefault();
-      if (open.length === 0) actions[key]();
+      // The size of the text can change in front of any window.
+      if (open.length === 0 || '+=-0'.includes(key)) actions[key]();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -90,7 +102,10 @@ export function App() {
     if (!isTauri()) return;
     const stop = getCurrentWebview().onDragDropEvent(({ payload }) => {
       if (payload.type !== 'drop' || payload.paths.length === 0) return;
-      const { x, y } = payload.position.toLogical(window.devicePixelRatio);
+      // Only Windows counts the zoom of the page in this ratio.
+      const { platform, settings: now } = get();
+      const zoom = platform === 'windows' ? 1 : now.zoom / 100;
+      const { x, y } = payload.position.toLogical(window.devicePixelRatio * zoom);
       const spot = document.elementFromPoint(x, y)?.closest('[data-bank]');
       const page = findTab(get().active);
       if (!spot || !page) return;
@@ -109,6 +124,16 @@ export function App() {
   useEffect(() => void keepAwake(busy), [busy]);
 
   const ready = useStore((state) => state.ready);
+  // The tasks that start on their own, for as long as the app is open.
+  useEffect(() => {
+    if (!ready) return;
+    const first = setTimeout(() => void runDue(), 4000);
+    const timer = setInterval(() => void runDue(), 60_000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  }, [ready]);
   useEffect(() => {
     if (ready) greet();
     if (ready && get().settings.updates) void checkUpdate();
@@ -234,6 +259,10 @@ function DialogView({ dialog }: { dialog: Dialog }) {
       return <Work dialog={dialog} />;
     case 'phone':
       return <PhoneDialog dialog={dialog} />;
+    case 'texts':
+      return <Texts before={dialog.before} after={dialog.after} />;
+    case 'finished':
+      return <Finished failed={dialog.failed} />;
     case 'follow':
       return <FollowDialog target={dialog.target} />;
     case 'editor':
@@ -271,6 +300,10 @@ function DialogView({ dialog }: { dialog: Dialog }) {
       return <TwinsDialog tab={tab} />;
     case 'oneClick':
       return <OneClickDialog tab={tab} />;
+    case 'speed':
+      return <SpeedDialog tab={tab} />;
+    case 'keep':
+      return <Keep tab={tab} />;
   }
 }
 

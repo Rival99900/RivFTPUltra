@@ -9,6 +9,8 @@ import {
   isFolder,
   isVital,
   joinPath,
+  nameTest,
+  overSsh,
   parentPath,
   stamp,
   titleId,
@@ -46,6 +48,8 @@ import type {
   Session,
   Side,
   Space,
+  Unfinished,
+  Weight,
 } from './types';
 
 export const say = (key: Key, values?: Record<string, string | number>) =>
@@ -73,8 +77,14 @@ export const dismiss = (id: number) =>
 export function complain(problem: unknown): void {
   const error = asEngineError(problem);
   if (error.code === 'cancelled') return;
-  const { title, help } = explain(get().settings.lang, error.code);
-  toast('bad', title, help, error.message);
+  const { lang } = get().settings;
+  const { title, help } = explain(lang, error.code);
+  const { need, free } = error.detail ?? {};
+  const room =
+    typeof need === 'number' && typeof free === 'number'
+      ? say('roomNeeded', { need: formatSize(need, lang), free: formatSize(free, lang) })
+      : '';
+  toast('bad', title, [room, help].filter(Boolean).join(' '), error.message);
 }
 
 export async function attempt(work: () => Promise<void>): Promise<void> {
@@ -119,11 +129,12 @@ export async function start(): Promise<void> {
       (value) => value ?? empty,
       () => empty,
     );
-  const [info, journal, notes, tasks] = await Promise.all([
+  const [info, journal, notes, tasks, unfinished] = await Promise.all([
     call<Start>('app.start'),
     memo<Deed[]>('journal', []),
     memo<Record<string, Record<string, string>>>('notes', {}),
     memo<SavedTask[]>('tasks', []),
+    memo<Unfinished[]>('left', []),
   ]);
   // Before 1.2.0, the app did not keep the version it had shown.
   const seen = info.settings?.seen ?? (Object.keys(info.settings ?? {}).length > 0 ? '1.1.0' : '');
@@ -132,6 +143,7 @@ export async function start(): Promise<void> {
     journal,
     notes,
     tasks,
+    unfinished,
     settings: { ...state.settings, ...info.settings, seen },
     profiles: info.profiles,
     places: info.places,
@@ -255,6 +267,8 @@ interface ConnectOptions {
   at?: { local: string; remote: string };
   /** Reports the problem instead of asking a question. */
   quiet?: boolean;
+  /** Stays behind the page that is open. */
+  behind?: boolean;
   /** What to do once connected, even after a question. */
   then?: (tab: string) => void;
 }
@@ -322,7 +336,7 @@ export async function connect(profile: Profile, options: ConnectOptions = {}): P
   }
 }
 
-function addTab(session: Session, { across, at }: ConnectOptions = {}): void {
+function addTab(session: Session, { across, at, behind }: ConnectOptions = {}): void {
   const { settings, home, profiles } = get();
   const profile = profiles.find((item) => item.id === session.profile.id) ?? session.profile;
   const first = at?.remote || profile.remoteDir;
@@ -335,7 +349,10 @@ function addTab(session: Session, { across, at }: ConnectOptions = {}): void {
     live: null,
     alarm: null,
   };
-  set((state) => ({ tabs: [...state.tabs, tab], active: session.id, side: 'remote' }));
+  set((state) => ({
+    tabs: [...state.tabs, tab],
+    ...(behind ? {} : { active: session.id, side: 'remote' as const }),
+  }));
   if (across && findTab(across)) {
     patchTab(across, { across: session.id });
     set({ active: across, side: 'local' });
@@ -435,7 +452,7 @@ export async function load(tab: string, side: Side, path = findTab(tab)?.[side].
 
 export const isConsole = (tab: string) => {
   const profile = findTab(tab)?.session.profile;
-  if (!profile || profile.protocol === 'sftp') return false;
+  if (!profile || overSsh(profile.protocol)) return false;
   return (
     profile.template === 'console' ||
     (isHome(profile.host) && /ps[45]|playstation|console/i.test(profile.name))
@@ -511,6 +528,8 @@ export async function go(
     extra: [],
     entries: [],
     error: null,
+    weights: {},
+    weighing: false,
     focus,
     selected: focus ? new Set([focus]) : new Set(),
   });
@@ -547,6 +566,79 @@ export function refresh(id: string): void {
     const { tab, side } = bankOf(page, bank);
     void load(tab.id, side);
   }
+}
+
+/** Nothing can be changed on the server while it is locked. The engine refuses too. */
+export const setReadOnly = (id: string, on: boolean) =>
+  attempt(async () => {
+    const tab = findTab(id);
+    if (!tab) return;
+    await call('session.readOnly', { session: id, on });
+    patchTab(id, { session: { ...tab.session, readOnly: on } });
+    toast('good', say(on ? 'lockOn' : 'lockOff'), say(on ? 'lockOnHelp' : 'lockOffHelp'));
+  });
+
+/** Weighs each folder of the list, and writes the result in place of the empty size. */
+export const weighFolders = (id: string, side: Side) =>
+  attempt(async () => {
+    const pane = findTab(id)?.[side];
+    if (!pane || pane.weighing) return;
+    const { path } = pane;
+    const here = () => findTab(id)?.[side].path === path;
+    patchPane(id, side, { weighing: true, weights: {} });
+    try {
+      for (const entry of allEntries(pane).filter(isFolder)) {
+        if (!here()) return;
+        const target = joinPath(side, path, entry.name);
+        const weight =
+          side === 'local'
+            ? await call<Weight>('local.measure', { paths: [target] })
+            : await runTask<Weight>('task.measure', {
+                session: id,
+                path,
+                targets: [{ path: target, kind: 'dir' }],
+              });
+        const now = findTab(id)?.[side];
+        if (now && here()) patchPane(id, side, { weights: { ...now.weights, [entry.name]: weight.size } });
+      }
+    } finally {
+      if (here()) patchPane(id, side, { weighing: false });
+    }
+  });
+
+/** What the pane shows, which is what a selection can hold. */
+const inSight = (pane: PaneState) => allEntries(pane).filter((entry) => pane.hidden || !entry.hidden);
+
+export function invertSelection(tab: string, side: Side): void {
+  const pane = findTab(tab)?.[side];
+  if (!pane) return;
+  const names = inSight(pane)
+    .map((entry) => entry.name)
+    .filter((name) => !pane.selected.has(name));
+  patchPane(tab, side, { selected: new Set(names) });
+}
+
+/** Selects every name that looks like `*.jpg`. */
+export function selectByName(tab: string, side: Side): void {
+  openDialog({
+    kind: 'ask',
+    title: say('selectLike'),
+    help: say('selectLikeHelp'),
+    label: say('name'),
+    value: '',
+    placeholder: '*.jpg, *.png',
+    confirm: say('select'),
+    done: (pattern) => {
+      const pane = findTab(tab)?.[side];
+      if (!pane) return;
+      const test = nameTest(pattern);
+      const names = inSight(pane)
+        .map((entry) => entry.name)
+        .filter(test);
+      patchPane(tab, side, { selected: new Set(names), focus: names[0] ?? pane.focus, filter: '' });
+      if (names.length === 0) toast('good', say('nothingMatches', { text: pattern }));
+    },
+  });
 }
 
 /** Every item of the pane, whatever is filtered out on screen. */
@@ -1122,6 +1214,8 @@ export interface Item {
   size?: number;
   mtime?: number | null;
   into?: string;
+  /** Another name at the destination. */
+  name?: string;
 }
 
 export const transfer = (
@@ -1243,6 +1337,62 @@ export async function showJob(job: Job): Promise<void> {
 export const controlJobs = (action: 'pause' | 'resume' | 'cancel', ids: number[]) =>
   attempt(async () => void (await call(`transfer.${action}`, { ids })));
 
+/** These ones leave before all the others that wait. */
+export const goFirst = (ids: number[]) => attempt(async () => void (await call('transfer.first', { ids })));
+
+/** Forgets what the last visit left in the middle. The files stay where they are. */
+export const forgetUnfinished = () =>
+  attempt(async () => {
+    set({ unfinished: [] });
+    await call('memo.save', { name: 'left', value: [] });
+  });
+
+function groupBy<T, K>(list: T[], key: (item: T) => K): Map<K, T[]> {
+  const groups = new Map<K, T[]>();
+  for (const item of list) groups.set(key(item), [...(groups.get(key(item)) ?? []), item]);
+  return groups;
+}
+
+/** Connects again to each server, and goes on from where the last visit stopped. */
+export async function resumeUnfinished(): Promise<void> {
+  const { unfinished, profiles } = get();
+  const groups = groupBy(unfinished, (item) => item.profile);
+  for (const [id, items] of groups) {
+    const go = (tab: string) => {
+      for (const way of ['download', 'upload'] as const)
+        for (const [choice, some] of groupBy(
+          items.filter((item) => item.way === way),
+          (item) => item.choice,
+        )) {
+          const [from, to]: Side[] = way === 'download' ? ['remote', 'local'] : ['local', 'remote'];
+          const list = some.map((item) => ({
+            path: item[from],
+            kind: 'file' as const,
+            size: item.size,
+            mtime: item.mtime,
+            into: parentPath(to, item[to]) ?? '/',
+            name: baseName(item[to]),
+          }));
+          void transfer(tab, way, list, '', choice);
+        }
+      // Only now: a server that does not answer keeps its place in the list.
+      const rest = get().unfinished.filter((item) => item.profile !== id);
+      set({ unfinished: rest });
+      void call('memo.save', { name: 'left', value: rest }).catch(complain);
+    };
+    const open = get().tabs.find((tab) => tab.session.profile.id === id);
+    const profile = profiles.find((item) => item.id === id);
+    if (open) go(open.id);
+    else if (profile) await connect(profile, { then: go });
+    else {
+      toast('bad', say('taskOrphan'), say('unfinishedOrphan'));
+      const rest = get().unfinished.filter((item) => item.profile !== id);
+      set({ unfinished: rest });
+      void call('memo.save', { name: 'left', value: rest }).catch(complain);
+    }
+  }
+}
+
 export const clearJobs = () =>
   attempt(async () => {
     const jobs = await call<Job[]>('transfer.clear');
@@ -1269,7 +1419,10 @@ function receiveJobs(changed: Job[]): void {
 
   const wasBusy = Object.values(before).some((job) => !over(job));
   const list = Object.values(jobs);
-  if ((wasBusy || touched.size > 0) && list.every(over)) {
+  if ((wasBusy || touched.size > 0) && list.every(over) && get().preparing === 0) {
+    // A pause is a choice: the person is there.
+    if (get().whenDone !== 'nothing' && !list.some((job) => job.state === 'paused'))
+      openDialog({ kind: 'finished', failed: list.filter((job) => job.state === 'failed').length });
     const done = changed.filter((job) => job.state === 'done');
     if (done.length > 0) {
       callForAttention();

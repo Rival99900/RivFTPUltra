@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { exactAnswer, useText } from '../i18n';
 import type { Key } from '../i18n/en';
-import { complain, isConsole, load, toast, transfer, type Item } from '../lib/actions';
+import { complain, isConsole, load, remove, toast, transfer, type Item } from '../lib/actions';
 import { call } from '../lib/engine';
-import { baseName, formatSize, isFolder, joinPath, parentPath } from '../lib/format';
+import { baseName, formatSize, isFolder, joinPath, overSsh, parentPath } from '../lib/format';
 import { closeDialog, findTab, patchPane, useStore, type Tab } from '../lib/store';
 import type { Difference, Entry, Kind, Side } from '../lib/types';
 import { FileIcon, Icon } from '../parts/Icon';
@@ -241,6 +241,8 @@ export function Compare({ tab }: { tab: Tab }) {
   const [result, setResult] = useState<{ items: Difference[]; same: number } | null>(null);
   // The direction chosen for each file, none when it is left alone.
   const [ways, setWays] = useState<Record<string, Side | undefined>>({});
+  /** What only one side holds, and that must leave it. All on the same side. */
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const local = tab.local.path;
   const remote = tab.remote.path;
 
@@ -253,6 +255,7 @@ export function Compare({ tab }: { tab: Tab }) {
     setResult(found);
     // Nothing is chosen in advance when both sides hold something: the user decides.
     setWays({});
+    setGone(new Set());
   };
 
   const send = (from: Side) => {
@@ -278,6 +281,26 @@ export function Compare({ tab }: { tab: Tab }) {
       });
     void transfer(tab.id, from === 'local' ? 'upload' : 'download', items, '', 'replace');
   };
+  /** Makes one side the exact copy of the other. What the other one lacks goes to the bin. */
+  const mirror = (from: Side) => {
+    const items = result?.items ?? [];
+    const extra = items.filter((item) => !item[from]).map((item) => item.path);
+    const copied = items.filter((item) => item[from]).map((item) => [item.path, from] as const);
+    setWays(Object.fromEntries(copied));
+    setGone(new Set(extra));
+  };
+  const discard = () => {
+    const items = (result?.items ?? []).filter((item) => gone.has(item.path));
+    if (items.length === 0) return;
+    const side: Side = items[0].local ? 'local' : 'remote';
+    const root = side === 'local' ? local : remote;
+    const chosen = items.map((item) => {
+      const entry = item[side] as Entry;
+      const path = item.path.split('/').reduce((dir, part) => joinPath(side, dir, part), root);
+      return { side, tab: tab.id, entry, path };
+    });
+    remove(chosen);
+  };
   const count = (side: Side) => Object.values(ways).filter((way) => way === side).length;
   const chooseAll = (status: Difference['status'], side: Side) =>
     setWays((before) => ({
@@ -286,8 +309,11 @@ export function Compare({ tab }: { tab: Tab }) {
         (result?.items ?? []).filter((item) => item.status === status).map((item) => [item.path, side]),
       ),
     }));
-  const toggle = (path: string, side: Side) =>
+  const spare = (path: string) => setGone((before) => new Set([...before].filter((other) => other !== path)));
+  const toggle = (path: string, side: Side) => {
+    spare(path);
     setWays((before) => ({ ...before, [path]: before[path] === side ? undefined : side }));
+  };
   const groups: Difference['status'][] = ['local', 'remote', 'different', 'date'];
 
   return (
@@ -303,6 +329,19 @@ export function Compare({ tab }: { tab: Tab }) {
         {!busy && result && result.items.length === 0 && t('compareSame')}
         {!busy && result && result.items.length > 0 && t('compareCount', { count: result.same })}
       </p>
+      {!busy && result && result.items.length > 0 && (
+        <div className="line wrap mirror">
+          <span>{t('mirror')}</span>
+          <button type="button" className="soft" onClick={() => mirror('local')}>
+            <Icon name="right" size={15} />
+            {t('mirrorServer')}
+          </button>
+          <button type="button" className="soft" onClick={() => mirror('remote')}>
+            <Icon name="left" size={15} />
+            {t('mirrorHere')}
+          </button>
+        </div>
+      )}
       <div className="results">
         {result &&
           groups.map((status) => {
@@ -346,6 +385,18 @@ export function Compare({ tab }: { tab: Tab }) {
                       <Icon name="left" size={16} />
                     </button>
                     <span className="cut">{item.path}</span>
+                    {gone.has(item.path) && (
+                      <button
+                        type="button"
+                        className="leaves"
+                        title={t('mirrorKeep')}
+                        aria-label={`${t('mirrorKeep')} ${item.path}`}
+                        onClick={() => spare(item.path)}
+                      >
+                        <Icon name="bin" size={15} />
+                        {t('toBin')}
+                      </button>
+                    )}
                     {item.newer && <small>{t(`newer_${item.newer}` as Key)}</small>}
                     <span>
                       {[item.local, item.remote]
@@ -365,16 +416,18 @@ export function Compare({ tab }: { tab: Tab }) {
           <button
             type="button"
             className="main"
-            disabled={count('local') + count('remote') === 0}
+            disabled={count('local') + count('remote') + gone.size === 0}
             onClick={() => {
               if (count('local') > 0) send('local');
               if (count('remote') > 0) send('remote');
               closeDialog();
+              discard();
             }}
           >
             {[
               count('local') > 0 && t('toSend', { count: count('local') }),
               count('remote') > 0 && t('toGet', { count: count('remote') }),
+              gone.size > 0 && t('toBinCount', { count: gone.size }),
             ]
               .filter(Boolean)
               .join(', ') || t('apply')}
@@ -409,7 +462,7 @@ export function ServerDialog({ tab }: { tab: Tab }) {
       .catch(complain)
       .finally(() => setBusy(false));
   };
-  const ftp = info.protocol !== 'SFTP';
+  const ssh = overSsh(info.protocol);
   return (
     <Modal
       title={t('serverDetails')}
@@ -417,8 +470,14 @@ export function ServerDialog({ tab }: { tab: Tab }) {
       onSubmit={() =>
         line.trim() &&
         work(async () => {
-          const reply = await call<{ code: number; text: string }>('remote.raw', { session: tab.id, line });
-          setAnswer(`${reply.code} ${reply.text}`);
+          const reply = await call<{ code: number; text: string }>('remote.raw', {
+            session: tab.id,
+            path,
+            line,
+          });
+          setAnswer(ssh ? reply.text || t('commandSilent') : `${reply.code} ${reply.text}`);
+          // The command may have changed the folder.
+          if (ssh) await load(tab.id, 'remote');
         })
       }
     >
@@ -499,12 +558,12 @@ export function ServerDialog({ tab }: { tab: Tab }) {
           </button>
         </section>
       </div>
-      {ftp && (
+      {
         <section>
-          <h3>{t('commandLine')}</h3>
+          <h3>{t(ssh ? 'commandShell' : 'commandLine')}</h3>
           <div className="line">
             <input
-              aria-label={t('commandLine')}
+              aria-label={t(ssh ? 'commandShell' : 'commandLine')}
               value={line}
               spellCheck={false}
               onChange={(event) => setLine(event.target.value)}
@@ -513,9 +572,13 @@ export function ServerDialog({ tab }: { tab: Tab }) {
               {t('run')}
             </button>
           </div>
-          {answer ? <pre>{answer}</pre> : <p className="hint">{t('commandHelp')}</p>}
+          {answer ? (
+            <pre>{answer}</pre>
+          ) : (
+            <p className="hint">{t(ssh ? 'commandShellHelp' : 'commandHelp', { path })}</p>
+          )}
         </section>
-      )}
+      }
       {info.features.length > 0 && (
         <details>
           <summary>{t('features')}</summary>

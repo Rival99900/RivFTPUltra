@@ -41,6 +41,22 @@
     .soft {
       min-height: 30px;
     }
+
+    .then {
+      width: auto;
+      max-width: 210px;
+      height: 30px;
+      border: 0;
+      color: var(--ink-2);
+      background: var(--bank-2);
+
+      /* Something will happen on its own: it must not be forgotten. */
+      &.on {
+        color: var(--lantern);
+        background: var(--lantern-soft);
+        font-weight: 600;
+      }
+    }
   }
 }
 
@@ -73,7 +89,7 @@
 
 .job {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) minmax(80px, 170px) 150px 130px 68px;
+  grid-template-columns: 20px minmax(0, 1fr) minmax(80px, 170px) 150px 130px 100px;
   align-items: center;
   gap: 12px;
   min-height: 36px;

@@ -8,6 +8,7 @@ import {
   freeName,
   isVital,
   joinPath,
+  nameTest,
   parentPath,
   parseAddress,
   sortEntries,
@@ -147,4 +148,24 @@ it('keeps a number between its bounds', () => {
 
 it('stamps the name of a copy with a date that sorts', () => {
   expect(stamp(new Date(2026, 0, 5, 7, 8, 9))).toBe('2026-01-05 07.08.09');
+});
+
+it('a pattern is the whole name, and a word is a part of it', () => {
+  const pictures = nameTest('*.jpg, photo?.png');
+  expect(['a.JPG', 'photo1.png', 'photo10.png', 'a.jpg.txt'].map(pictures)).toEqual([
+    true,
+    true,
+    false,
+    false,
+  ]);
+  expect(nameTest('log')('error_LOG.txt')).toBe(true);
+  expect(nameTest('a.b')('axb')).toBe(false);
+  expect(nameTest(' , ')('anything')).toBe(false);
+});
+
+it('folders are sorted by their weight once it is known', () => {
+  const entry = (name: string) => ({ name, kind: 'dir', size: 4096 }) as Entry;
+  const list = ['a', 'b', 'c'].map(entry);
+  const names = sortEntries(list, 'size', false, { a: 5, b: 50 }).map((item) => item.name);
+  expect(names).toEqual(['b', 'a', 'c']);
 });

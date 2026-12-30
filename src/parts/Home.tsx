@@ -1,10 +1,19 @@
 import { useRef, useState, type MouseEvent } from 'react';
 import { useText } from '../i18n';
 import type { Key } from '../i18n/en';
-import { complain, connect, importServers, label, removeProfile, runTask } from '../lib/actions';
-import { baseName, formatDate, parseAddress } from '../lib/format';
+import {
+  complain,
+  connect,
+  forgetUnfinished,
+  importServers,
+  label,
+  removeProfile,
+  resumeUnfinished,
+  runTask,
+} from '../lib/actions';
+import { baseName, formatDate, formatSize, overSsh, parseAddress } from '../lib/format';
 import { set, useStore } from '../lib/store';
-import { removeTask, runSaved } from '../lib/saved';
+import { changeTask, removeTask, RHYTHMS, runSaved } from '../lib/saved';
 import type { Device, Profile, SavedTask, Template } from '../lib/types';
 import { ConnectForm } from './ConnectForm';
 import { Icon } from './Icon';
@@ -25,6 +34,7 @@ const empty: Profile = {
   parallel: 3,
   active: false,
   savePassword: true,
+  readOnly: false,
   color: '',
   webAddress: '',
   bookmarks: [],
@@ -66,7 +76,7 @@ export function Home() {
     setBad(!found);
     if (!found) return;
     const { path, password, ...rest } = found;
-    const template = rest.protocol === 'sftp' ? 'ssh' : 'website';
+    const template = overSsh(rest.protocol) ? 'ssh' : 'website';
     setForm({ profile: { ...empty, ...rest, template, remoteDir: path }, password });
     setAddress('');
   };
@@ -125,6 +135,7 @@ export function Home() {
         </form>
         <p className={bad ? 'hint bad' : 'hint'}>{t(bad ? 'badAddress' : 'addressHint')}</p>
 
+        <Unfinished />
         <Tasks />
         <div className="home-title">
           <h2>{t('savedServers')}</h2>
@@ -224,6 +235,42 @@ export function Home() {
   );
 }
 
+/** What the last visit left in the middle. */
+function Unfinished() {
+  const t = useText();
+  const lang = useStore((state) => state.settings.lang);
+  const list = useStore((state) => state.unfinished);
+  const [busy, setBusy] = useState(false);
+  if (list.length === 0) return null;
+  const size = list.reduce((sum, item) => sum + item.size, 0);
+  const names = list.slice(0, 3).map((item) => baseName(item.local));
+  return (
+    <div className="unfinished" role="status">
+      <Icon name="history" size={22} />
+      <span className="server-text">
+        <strong>{t('unfinished', { count: list.length })}</strong>
+        <small>
+          {names.join(', ')}
+          {list.length > 3 && '…'} ({formatSize(size, lang)})
+        </small>
+      </span>
+      <button className="soft" disabled={busy} onClick={() => void forgetUnfinished()}>
+        {t('unfinishedForget')}
+      </button>
+      <button
+        className="main"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          void resumeUnfinished().finally(() => setBusy(false));
+        }}
+      >
+        {t(busy ? 'connecting' : 'unfinishedResume')}
+      </button>
+    </div>
+  );
+}
+
 /** The transfers that start again with one click. */
 function Tasks() {
   const t = useText();
@@ -237,12 +284,25 @@ function Tasks() {
     await runSaved(task);
     setBusy('');
   };
+  const more = (event: MouseEvent, { id, every = 0 }: SavedTask) => {
+    const { right, bottom } = event.currentTarget.getBoundingClientRect();
+    const items = [
+      ...RHYTHMS.map((hours) => ({
+        label: t(`every_${hours}`),
+        checked: every === hours,
+        run: () => changeTask(id, { every: hours }),
+      })),
+      null,
+      { label: t('remove'), danger: true, run: () => removeTask(id) },
+    ];
+    set({ menu: { x: right - 220, y: bottom + 4, items } });
+  };
   return (
     <>
       <h2>{t('yourTasks')}</h2>
       <ul className="servers tasks">
         {tasks.map((task) => {
-          const { id, name, way, mode, local, remote, lastRun } = task;
+          const { id, name, way, mode, local, remote, lastRun, every } = task;
           const profile = profiles.find((item) => item.id === task.profile);
           const server = `${profile ? label(profile) : '?'} ${baseName(remote)}`;
           const [from, to] = way === 'upload' ? [baseName(local), server] : [server, baseName(local)];
@@ -255,6 +315,7 @@ function Tasks() {
                 <strong>{name}</strong>
                 <small title={`${local} ↔ ${remote}`}>
                   {from} → {to}, {t(`task_${mode}`).toLowerCase()}
+                  {every ? `, ${t(`every_${every}` as Key).toLowerCase()}` : ''}
                 </small>
               </span>
               <small className="server-when">{lastRun ? formatDate(lastRun, lang) : t('taskNever')}</small>
@@ -263,11 +324,12 @@ function Tasks() {
               </button>
               <button
                 className="round"
-                aria-label={`${t('remove')} ${name}`}
-                title={t('remove')}
-                onClick={() => removeTask(id)}
+                aria-label={`${t('moreActions')}, ${name}`}
+                aria-haspopup="menu"
+                title={t('moreActions')}
+                onClick={(event) => more(event, task)}
               >
-                <Icon name="close" size={16} />
+                <Icon name="dots" />
               </button>
             </li>
           );

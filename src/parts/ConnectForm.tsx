@@ -2,12 +2,19 @@ import { useState } from 'react';
 import { useText } from '../i18n';
 import type { Key } from '../i18n/en';
 import { complain, connect, saveProfile } from '../lib/actions';
-import { wholeNumber } from '../lib/format';
+import { overSsh, wholeNumber } from '../lib/format';
 import { useStore } from '../lib/store';
 import type { Profile, Protocol } from '../lib/types';
 import { Icon } from './Icon';
 
-const usualPort: Record<Protocol, number> = { auto: 21, ftp: 21, ftps: 21, 'ftps-implicit': 990, sftp: 22 };
+const usualPort: Record<Protocol, number> = {
+  auto: 21,
+  ftp: 21,
+  ftps: 21,
+  'ftps-implicit': 990,
+  sftp: 22,
+  scp: 22,
+};
 
 /** A color tells the site that is live from the one for tests. */
 const colors: [Key, string][] = [
@@ -31,9 +38,9 @@ export function ConnectForm(props: { profile: Profile; password?: string; close:
   const change = (patch: Partial<Profile>) => setProfile((before) => ({ ...before, ...patch }));
   const { template } = props.profile;
   const known = props.profile.id !== '';
-  const ssh = profile.protocol === 'sftp';
+  const ssh = overSsh(profile.protocol);
   const keys = [...new Set([...sshKeys, props.profile.keyFile].filter((key) => key && key !== '@agent'))];
-  const gates = profiles.filter((other) => other.protocol === 'sftp' && other.id !== profile.id);
+  const gates = profiles.filter((other) => overSsh(other.protocol) && other.id !== profile.id);
   const agent = profile.keyFile === '@agent';
 
   const submit = async (save: boolean) => {
@@ -154,6 +161,17 @@ export function ConnectForm(props: { profile: Profile; password?: string; close:
         />
         {t(mobile ? 'passwordSafePhone' : 'passwordSafe')}
       </label>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={profile.readOnly}
+          onChange={(event) => change({ readOnly: event.target.checked })}
+        />
+        <span>
+          {t('readOnly')}
+          <small>{t('readOnlyHelp')}</small>
+        </span>
+      </label>
       <details open={template === 'other'}>
         <summary>{t('moreOptions')}</summary>
         <div className="fields">
@@ -171,6 +189,7 @@ export function ConnectForm(props: { profile: Profile; password?: string; close:
               <option value="ftps">{t('ftps')}</option>
               <option value="ftps-implicit">{t('ftpsImplicit')}</option>
               <option value="sftp">{t('sftp')}</option>
+              <option value="scp">{t('scp')}</option>
               <option value="ftp">{t('ftp')}</option>
             </select>
           </label>

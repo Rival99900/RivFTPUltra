@@ -14,6 +14,7 @@ import type {
   Session,
   Side,
   Space,
+  Unfinished,
 } from './types';
 import type { News } from './versions';
 
@@ -36,6 +37,10 @@ export interface Settings {
   updates: boolean;
   /** Leave behind what systems scatter in folders, such as `Thumbs.db`. */
   skipJunk: boolean;
+  /** Names that never travel with their folder: `*.psd, node_modules`. */
+  skipNames: string;
+  /** The size of everything on screen, in percent. */
+  zoom: number;
   /** The last version whose news were shown. */
   seen: string;
 }
@@ -74,6 +79,10 @@ export interface PaneState {
   hidden: boolean;
   view: 'list' | 'gallery';
   space: Space | null;
+  /** What the folders weigh, by name, once it was asked. */
+  weights: Record<string, number>;
+  /** Weighing them now. */
+  weighing: boolean;
   /** The folders to go back to, and those to go forward to. */
   past: string[];
   future: string[];
@@ -118,6 +127,17 @@ export interface Target {
   entry: Entry;
 }
 
+/** One of two texts to compare. */
+export interface TextSide {
+  /** Null for a file of this computer. */
+  session: string | null;
+  path: string;
+  place: string;
+}
+
+/** What the computer does once the last transfer is over. */
+export type Then = 'nothing' | 'close' | 'sleep' | 'off';
+
 export type Dialog =
   | { kind: 'settings' }
   | { kind: 'palette' }
@@ -161,6 +181,10 @@ export type Dialog =
   | { kind: 'health'; tab: string }
   | { kind: 'twins'; tab: string }
   | { kind: 'oneClick'; tab: string }
+  | { kind: 'speed'; tab: string }
+  | { kind: 'keep'; tab: string }
+  | { kind: 'texts'; before: TextSide; after: TextSide }
+  | { kind: 'finished'; failed: number }
   | { kind: 'follow'; target: Target }
   | { kind: 'phone'; items: Target[]; into: { tab: string; side: Side; path: string } | null }
   | {
@@ -193,6 +217,8 @@ export interface State {
   journal: Deed[];
   notes: Record<string, Record<string, string>>;
   tasks: SavedTask[];
+  unfinished: Unfinished[];
+  whenDone: Then;
   tabs: Tab[];
   active: string;
   /** What Ctrl C or Ctrl X took, and the words that stand for it in the clipboard of the system. */
@@ -222,6 +248,8 @@ export const newPane = (path: string, hidden: boolean): PaneState => ({
   hidden,
   view: 'list',
   space: null,
+  weights: {},
+  weighing: false,
   past: [],
   future: [],
 });
@@ -242,6 +270,8 @@ export const useStore = create<State>(() => ({
     favorites: [],
     updates: true,
     skipJunk: false,
+    skipNames: '',
+    zoom: 100,
     seen: '',
   },
   profiles: [],
@@ -257,6 +287,8 @@ export const useStore = create<State>(() => ({
   journal: [],
   notes: {},
   tasks: [],
+  unfinished: [],
+  whenDone: 'nothing',
   clipboard: null,
   tabs: [],
   active: 'home',

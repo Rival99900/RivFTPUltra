@@ -11,8 +11,12 @@ export function translate(lang: Lang, key: Key, values: Record<string, string | 
   // `1 file | {count} files`: the first form is for one.
   const [one, many] = texts[lang][key].split(' | ');
   const text = many && values.count !== 1 ? many : one;
-  return text.replace(/\{(\w+)\}/g, (whole, name) => String(values[name] ?? whole));
+  return glue(lang, text).replace(/\{(\w+)\}/g, (whole, name) => String(values[name] ?? whole));
 }
+
+/** In French, a space comes before some signs. It must not let them start a line alone. */
+const glue = (lang: Lang, text: string) =>
+  lang === 'fr' ? text.replace(/ (?=[?!:;»])|(?<=«) /g, '\u00a0') : text;
 
 export function useText(): Translate {
   const lang = useStore((state) => state.settings.lang);

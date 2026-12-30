@@ -88,6 +88,11 @@
     color: var(--bad);
     background: var(--bad-soft);
   }
+
+  &.locked {
+    color: var(--ink);
+    background: var(--bank-2);
+  }
 }
 
 .path {

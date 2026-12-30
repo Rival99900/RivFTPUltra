@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { exactAnswer, explain, useText } from '../i18n';
 import type { Key } from '../i18n/en';
-import { clearJobs, controlJobs, showJob } from '../lib/actions';
+import { clearJobs, controlJobs, goFirst, showJob } from '../lib/actions';
 import { formatDate, formatDuration, formatSize } from '../lib/format';
 import { clearHistory, tellDeed, undo } from '../lib/history';
-import { set, useStore } from '../lib/store';
+import { set, useStore, type Then } from '../lib/store';
 import { overall } from '../lib/taskbar';
 import type { Job, JobState } from '../lib/types';
 import { Icon } from './Icon';
@@ -40,6 +40,8 @@ export function Dock() {
   // Nothing to show yet: the room goes to the files.
   const still = (dock === 'transfers' && list.length === 0) || (dock === 'history' && journal.length === 0);
   const now = overall(jobs);
+  const mobile = useStore((state) => state.mobile);
+  const whenDone = useStore((state) => state.whenDone);
   const tab = (name: 'transfers' | 'activity' | 'history', count?: number) => (
     <button aria-expanded={dock === name} onClick={() => set({ dock: dock === name ? null : name })}>
       {t(name)}
@@ -73,6 +75,21 @@ export function Dock() {
         )}
         {dock === 'transfers' && (
           <>
+            {active.length > 0 && !mobile && (
+              <select
+                className={whenDone === 'nothing' ? 'then' : 'then on'}
+                aria-label={t('whenDone')}
+                title={t('whenDone')}
+                value={whenDone}
+                onChange={(event) => set({ whenDone: event.target.value as Then })}
+              >
+                {(['nothing', 'close', 'sleep', 'off'] as const).map((then) => (
+                  <option key={then} value={then}>
+                    {t(`then_${then}`)}
+                  </option>
+                ))}
+              </select>
+            )}
             {active.length > 0 && (
               <button className="soft" onClick={() => void controlJobs('pause', active)}>
                 {t('pauseAll')}
@@ -80,7 +97,7 @@ export function Dock() {
             )}
             {stopped.length > 0 && (
               <button className="soft" onClick={() => void controlJobs('resume', stopped)}>
-                {t('resumeAll')}
+                {t(ids('paused').length > 0 ? 'resumeAll' : 'retryAll')}
               </button>
             )}
             {over.length > 0 && (
@@ -138,6 +155,9 @@ function JobRow({ job }: { job: Job }) {
             {problem.title}. {problem.help}
           </small>
         )}
+        {job.announced !== null && job.state === 'done' && (
+          <small>{t('announced', { size: formatSize(job.announced, lang) })}</small>
+        )}
       </span>
       <progress max={1} value={share} aria-label={job.name} />
       <span className="job-size">
@@ -160,6 +180,16 @@ function JobRow({ job }: { job: Job }) {
             onClick={() => void showJob(job)}
           >
             <Icon name="folder" size={16} />
+          </button>
+        )}
+        {job.state === 'waiting' && (
+          <button
+            className="round"
+            aria-label={`${t('goFirst')} ${job.name}`}
+            title={t('goFirst')}
+            onClick={() => void goFirst([job.id])}
+          >
+            <Icon name="first" size={16} />
           </button>
         )}
         {(job.state === 'running' || job.state === 'waiting') && button('pause', 'pause', 'pause')}

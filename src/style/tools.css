@@ -391,6 +391,194 @@ input[type='radio'] {
   }
 }
 
+/* The speed test: two numbers that can be read from across the room. */
+.gauges {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.gauge {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--bank-2);
+
+  strong {
+    font: 650 25px var(--title);
+    font-variant-numeric: tabular-nums;
+  }
+
+  small,
+  > span {
+    min-height: 1.4em;
+    color: var(--ink-2);
+  }
+
+  .icon {
+    color: var(--water);
+  }
+
+  &.busy {
+    box-shadow: inset 0 0 0 2px var(--water);
+  }
+}
+
+/* What to copy from a console. */
+.picks {
+  display: grid;
+  overflow: auto;
+
+  .check {
+    padding: 7px 0;
+    border-top: 1px solid var(--line);
+
+    > .icon {
+      flex: none;
+      color: var(--water);
+    }
+
+    > span {
+      display: grid;
+      flex: 1;
+      min-width: 0;
+    }
+
+    small {
+      color: var(--ink-2);
+      font-variant-numeric: tabular-nums;
+    }
+  }
+}
+
+/* Two versions of a text. Signs come with the colors, for those who do not tell them apart. */
+.sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+
+  > span {
+    display: grid;
+    min-width: 0;
+    padding: 8px 12px;
+    border-radius: 9px;
+    border-left: 4px solid;
+    background: var(--bank-2);
+  }
+
+  .gone {
+    border-color: var(--bad);
+  }
+
+  .new {
+    border-color: var(--good);
+  }
+
+  .cut {
+    color: var(--ink-2);
+    font-size: 13px;
+  }
+}
+
+.lines {
+  flex: 1;
+  min-height: 0;
+  padding: 6px 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: auto;
+  font:
+    13px/1.6 ui-monospace,
+    'Cascadia Mono',
+    Consolas,
+    monospace;
+
+  > div {
+    display: grid;
+    grid-template-columns: 46px 46px 22px minmax(0, 1fr);
+    user-select: text;
+  }
+
+  i {
+    padding-right: 10px;
+    color: var(--ink-2);
+    font-style: normal;
+    text-align: right;
+    user-select: none;
+  }
+
+  b {
+    text-align: center;
+    user-select: none;
+  }
+
+  code {
+    padding-right: 12px;
+    font: inherit;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .gone {
+    background: var(--bad-soft);
+
+    b {
+      color: var(--bad);
+    }
+  }
+
+  .new {
+    background: color-mix(in srgb, var(--good) 15%, transparent);
+
+    b {
+      color: var(--good);
+    }
+  }
+
+  .folded {
+    display: block;
+    width: 100%;
+    margin: 4px 0;
+    padding: 2px 114px;
+    color: var(--water);
+    background: var(--bank-2);
+    font: 600 13px var(--text);
+  }
+}
+
+.modal footer .space {
+  flex: 1;
+  min-width: 0;
+}
+
+.mirror {
+  color: var(--ink-2);
+}
+
+.setting > select {
+  flex: none;
+  width: 104px;
+}
+
+label > small.hint {
+  font-weight: 450;
+}
+
+.setting.tall {
+  flex-wrap: wrap;
+
+  > span {
+    flex: 1 1 220px;
+  }
+
+  > input {
+    flex: 1 1 200px;
+  }
+}
+
 @media (max-width: 720px) {
   .line.wrap > .where {
     flex-basis: 100%;
@@ -451,5 +639,17 @@ input[type='radio'] {
   .route {
     display: grid;
     justify-items: start;
+  }
+
+  .lines > div {
+    grid-template-columns: 0 34px 18px minmax(0, 1fr);
+
+    i:first-child {
+      visibility: hidden;
+    }
+  }
+
+  .lines .folded {
+    padding: 2px 12px;
   }
 }

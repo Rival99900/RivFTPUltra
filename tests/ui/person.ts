@@ -140,7 +140,8 @@ export const test = base.extend<{ person: Person }, { computer: Computer }>({
     for (const { id } of profiles) await person.engine('profile.delete', { id });
     await person.engine('transfer.clear');
     await person.engine('settings.save', { settings });
-    for (const name of ['journal', 'notes', 'tasks']) await person.engine('memo.save', { name, value: null });
+    for (const name of ['journal', 'notes', 'tasks', 'queue', 'left'])
+      await person.engine('memo.save', { name, value: null });
     const problems: string[] = [];
     page.on('pageerror', (error) => problems.push(error.message));
     await page.goto(computer.url);

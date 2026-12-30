@@ -52,6 +52,18 @@ const pictures: Record<string, string> = {
   bmp: 'image/bmp',
 };
 
+const played: Record<string, string> = {
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  webm: 'video/webm',
+  mov: 'video/quicktime',
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  ogg: 'audio/ogg',
+  wav: 'audio/wav',
+  flac: 'audio/flac',
+};
+
 export default function Editor({ target }: { target: Target }) {
   const t = useText();
   const lang = useStore((state) => state.settings.lang);
@@ -66,15 +78,18 @@ export default function Editor({ target }: { target: Target }) {
   const session = target.side === 'remote' ? target.tab : null;
   const { name } = target.entry;
 
+  const end = name.toLowerCase().split('.').pop() ?? '';
+  const play = played[end];
+
   useEffect(() => {
-    call<FileContent>('file.read', { session, path: target.path }).then(
+    call<FileContent>('file.read', { session, path: target.path, play: Boolean(play) }).then(
       (content) => {
         known.current = content.entry;
         setFile(content);
       },
       (problem) => setError(asEngineError(problem)),
     );
-  }, [session, target.path]);
+  }, [session, target.path, play]);
 
   const listVersions = () => {
     if (session) call<Version[]>('file.versions', { session, path: target.path }).then(setVersions, () => {});
@@ -158,7 +173,7 @@ export default function Editor({ target }: { target: Target }) {
     });
   };
 
-  const picture = pictures[name.toLowerCase().split('.').pop() ?? ''];
+  const picture = pictures[end];
   const problem = error && explain(lang, error.code);
   return (
     <Modal title={name} size="sheet" onClose={leave}>
@@ -183,7 +198,9 @@ export default function Editor({ target }: { target: Target }) {
         )}
         {file?.base64 !== undefined &&
           !file.fields &&
-          (picture ? (
+          (play ? (
+            <Player type={play} base64={file.base64} name={name} />
+          ) : picture ? (
             <div className="picture">
               <img src={`data:${picture};base64,${file.base64}`} alt={name} />
             </div>
@@ -228,6 +245,29 @@ export default function Editor({ target }: { target: Target }) {
         )}
       </footer>
     </Modal>
+  );
+}
+
+/** A sound or a video, with the buttons of the system. */
+function Player({ type, base64, name }: { type: string; base64: string; name: string }) {
+  const t = useText();
+  const [url, setUrl] = useState('');
+  const [bad, setBad] = useState(false);
+  useEffect(() => {
+    const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+    const made = URL.createObjectURL(new Blob([bytes], { type }));
+    setUrl(made);
+    return () => URL.revokeObjectURL(made);
+  }, [base64, type]);
+  const Tag = type.startsWith('video') ? 'video' : 'audio';
+  return (
+    <div className="picture">
+      {bad ? (
+        <p>{t('cannotPlay')}</p>
+      ) : (
+        url && <Tag src={url} controls aria-label={name} onError={() => setBad(true)} />
+      )}
+    </div>
   );
 }
 

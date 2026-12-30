@@ -1,9 +1,10 @@
 import { useText } from '../i18n';
 import type { Key } from '../i18n/en';
 import { toggleAlarm } from '../lib/alarm';
-import { attempt, isConsole, pack, targets, unpack } from '../lib/actions';
+import { attempt, isConsole, pack, setReadOnly, targets, unpack, weighFolders } from '../lib/actions';
 import { isFolder } from '../lib/format';
 import { askNote } from '../lib/notes';
+import { textsOf } from '../lib/texts';
 import { bankOf, closeDialog, openDialog, set, useStore, type Dialog, type Tab } from '../lib/store';
 import { Icon, type IconName } from '../parts/Icon';
 import { Modal } from './Modal';
@@ -28,6 +29,7 @@ export function Toolbox({ tab }: { tab: Tab }) {
   const file = one && !isFolder(one.entry) ? one : null;
   const zip = file && /\.zip$/i.test(file.entry.name) ? file : null;
   const remote = bank.side === 'remote';
+  const texts = textsOf(tab, side, chosen);
   // One window at a time: the toolbox gives its place.
   const then = (work: () => void) => () => {
     closeDialog();
@@ -57,6 +59,21 @@ export function Toolbox({ tab }: { tab: Tab }) {
       on: tab.alarm !== null,
       run: then(() => void attempt(() => toggleAlarm(id))),
     },
+    { icon: 'gauge', name: 'speed', help: 'speedHelp', run: open({ kind: 'speed', tab: id }) },
+    {
+      icon: 'weigh',
+      name: 'weigh',
+      help: 'weighHelp',
+      run: then(() => void weighFolders(bank.tab.id, bank.side)),
+    },
+    {
+      icon: tab.session.readOnly ? 'unlock' : 'lock',
+      name: tab.session.readOnly ? 'unlock' : 'lock',
+      help: 'lockHelp',
+      on: tab.session.readOnly,
+      run: then(() => void setReadOnly(id, !tab.session.readOnly)),
+    },
+    { icon: 'save', name: 'keep', help: 'keepHelp', run: open({ kind: 'keep', tab: id }) },
     { icon: 'bolt', name: 'oneClick', help: 'oneClickHelp', run: open({ kind: 'oneClick', tab: id }) },
     { icon: 'history', name: 'history', help: 'historyHelp', run: then(() => set({ dock: 'history' })) },
   ];
@@ -84,6 +101,13 @@ export function Toolbox({ tab }: { tab: Tab }) {
       off: !file || !remote,
       run: then(() => file && openDialog({ kind: 'follow', target: file })),
     },
+    {
+      icon: 'texts',
+      name: 'texts',
+      help: 'textsHelp',
+      off: !texts,
+      run: then(() => texts && openDialog({ kind: 'texts', ...texts })),
+    },
     { icon: 'note', name: 'note', help: 'noteCard', off: !one, run: then(() => one && askNote(one)) },
     {
       icon: 'question',
@@ -109,7 +133,8 @@ export function Toolbox({ tab }: { tab: Tab }) {
     </div>
   );
   // Nothing in the first list works without its server, and a console has no website to protect.
-  const shown = isConsole(id) ? server.filter((card) => card.name !== 'health') : server;
+  const useless: Key = isConsole(id) ? 'health' : 'keep';
+  const shown = server.filter((card) => card.name !== useless);
   return (
     <Modal title={t('toolbox')} size="sheet">
       <section>
