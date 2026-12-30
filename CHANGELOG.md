@@ -1,5 +1,48 @@
 # Changelog
 
+## 1.3.0
+
+Transfers that tell the truth, SCP, and sixteen new functions.
+
+**Transfers**
+
+- A file comes down under its own name from the first byte. The temporary `.rivpart` extension is gone.
+- When a file replaces another one, the older one stays whole until the new one has arrived.
+- The room on the disk is checked before the transfer starts.
+- **When everything is finished,** the app can close, or the computer can sleep or turn off, after a countdown that you can stop.
+- **Transfers that were not finished** wait on the home page after a restart, and go on from where they stopped.
+- A transfer that waits can go first, and all the failed ones start again with one click.
+- **Names that never travel:** `node_modules`, `*.psd` or your own, left behind when a folder is sent, fetched or compared.
+
+**Servers**
+
+- **SCP,** for routers, boxes and small devices that have SSH without SFTP. The app switches to it by itself when SFTP is missing.
+- **Commands on SSH servers,** in the folder that is open.
+- **Lock a server:** look and download, and nothing can be changed there by mistake. A saved server can open locked each time.
+- **Speed test:** how fast the server really goes, and the time that a gigabyte would take.
+- **Save my console:** a dated copy of the saves, trophies and captures, with their size.
+
+**Files**
+
+- **See the differences** between two versions of a text, line by line, also before replacing a file.
+- **Make both sides identical** from the comparison, after a look at what goes, what comes and what leaves for the bin.
+- **Weigh the folders:** their size in the list, which can be sorted by it.
+- **Select by name** with a pattern such as `*.jpg`, and invert the selection.
+- Sounds and videos play in the app.
+
+**The app**
+
+- One-click tasks can start on their own, every hour, day or week, while the app is open.
+- The text and the buttons can be larger or smaller, in the settings or with <kbd>Ctrl</kbd> <kbd>+</kbd>.
+
+**Fixed**
+
+- Files fetched from a console were marked "Failed" although they had arrived in full. Its server hangs up without the usual last word, and the app took it for a cut, started again, and gave up.
+- An upload that had arrived in full is no longer sent again after a cut.
+- An older file that is open in another program, or that an antivirus is reading, no longer makes the transfer fail at once.
+- SSH servers without SFTP kept the app waiting for 45 seconds before the answer.
+- In French, a question mark could start a line alone.
+
 ## 1.2.0
 
 Updates inside the app, fourteen new tools, and an iPhone source that works.

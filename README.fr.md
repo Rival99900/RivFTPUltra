@@ -4,7 +4,7 @@
 
 # RivFTPUltra
 
-**Un client FTP, FTPS et SFTP moderne pour ordinateurs et téléphones,**<br>**qui montre les fichiers que les autres logiciels ratent.**
+**Un client FTP, FTPS, SFTP et SCP moderne pour ordinateurs et téléphones,**<br>**qui montre les fichiers que les autres logiciels ratent.**
 
 <a href="https://github.com/Rival99900/RivFTPUltra/releases/latest"><img src="https://img.shields.io/github/v/release/Rival99900/RivFTPUltra?style=flat-square&color=0b7791&labelColor=0b2e3a&label=version" alt="Version"></a>
 <a href="https://github.com/Rival99900/RivFTPUltra/releases"><img src="https://img.shields.io/github/downloads/Rival99900/RivFTPUltra/total?style=flat-square&color=0b7791&labelColor=0b2e3a&label=t%C3%A9l%C3%A9chargements" alt="Téléchargements"></a>
@@ -13,7 +13,7 @@
 <a href="#installer"><img src="https://img.shields.io/badge/syst%C3%A8mes-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20iOS-0b7791?style=flat-square&labelColor=0b2e3a" alt="Windows, macOS, Linux, Android, iOS"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-0b7791?style=flat-square&labelColor=0b2e3a" alt="Licence MIT"></a>
 
-<a href="#les-nouveautés-de-la-12">Nouveautés</a>&nbsp; · &nbsp;<a href="#fonctions">Fonctions</a>&nbsp; · &nbsp;<a href="#sur-votre-ps4-ou-ps5">Consoles</a>&nbsp; · &nbsp;<a href="#installer">Télécharger</a>&nbsp; · &nbsp;<a href="#bon-à-savoir">Bon à savoir</a>&nbsp; · &nbsp;<a href="#le-construire">Le construire</a>&nbsp; · &nbsp;<a href="#soutenir">Soutenir</a>
+<a href="#les-nouveautés-de-la-13">Nouveautés</a>&nbsp; · &nbsp;<a href="#fonctions">Fonctions</a>&nbsp; · &nbsp;<a href="#sur-votre-ps4-ou-ps5">Consoles</a>&nbsp; · &nbsp;<a href="#installer">Télécharger</a>&nbsp; · &nbsp;<a href="#bon-à-savoir">Bon à savoir</a>&nbsp; · &nbsp;<a href="#le-construire">Le construire</a>&nbsp; · &nbsp;<a href="#soutenir">Soutenir</a>
 
 <a href="README.md">English</a>&nbsp; · &nbsp;Français
 
@@ -23,98 +23,98 @@
 
 </div>
 
-## Les nouveautés de la 1.2
+## Les nouveautés de la 1.3
 
 <table>
 <tr>
 <td width="50%" valign="top">
 
-<img src="assets/icons/changes.svg" width="30" alt="">
+<img src="assets/icons/transfer.svg" width="30" alt="">
 
-**Qu’est-ce qui a changé ?**
+**Les fichiers arrivent sous leur vrai nom**
 
-Retenez un dossier aujourd’hui. Plus tard, voyez ce qui y a été ajouté, modifié ou supprimé, sans rien télécharger.
+Plus d’extension temporaire, et plus de « Échec » pour un fichier arrivé en entier. Les consoles qui raccrochent sans dire au revoir sont comprises.
 
 </td>
 <td width="50%" valign="top">
 
-<img src="assets/icons/health.svg" width="30" alt="">
+<img src="assets/icons/ssh.svg" width="30" alt="">
 
-**Un bilan de santé du serveur**
+**Le SCP, pour les serveurs sans SFTP**
 
-Vitesse, chiffrement, place libre, et ce qui ne devrait pas rester sur un site : mots de passe, copies de bases de données, dossier `.git`, fichiers que tout le monde peut modifier.
+Les routeurs, box et petits appareils ont souvent le SSH et rien d’autre. RivFTPUltra les ouvre maintenant, et passe tout seul au SCP quand le SFTP manque.
 
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 
-<img src="assets/icons/phone.svg" width="30" alt="">
+<img src="assets/icons/texts.svg" width="30" alt="">
 
-**Votre téléphone, avec un QR code**
+**Voir les différences**
 
-Scannez-le pour recevoir un fichier, ou pour envoyer vos photos dans le dossier ouvert. Sans appli, sans câble, sans cloud.
+Deux versions d’un texte, ligne par ligne : une de chaque côté, ou celle qui va être remplacée.
 
 </td>
 <td width="50%" valign="top">
 
-<img src="assets/icons/zip.svg" width="30" alt="">
+<img src="assets/icons/mirror.svg" width="30" alt="">
 
-**Un seul ZIP au lieu de mille fichiers**
+**Deux côtés identiques**
 
-Récupérez un dossier en un seul fichier, ou ouvrez un ZIP sur le serveur, même quand le serveur ne sait pas le faire.
+La comparaison peut faire d’un dossier la copie exacte de l’autre. Elle montre d’abord ce qui part, ce qui arrive, et ce qui va à la corbeille.
 
 </td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-<img src="assets/icons/history.svg" width="30" alt="">
-
-**Un historique qui s’annule**
-
-Renommé, déplacé, créé, supprimé : chaque action est notée, et <kbd>Ctrl</kbd> <kbd>Z</kbd> annule la dernière.
-
-</td>
 <td width="50%" valign="top">
 
 <img src="assets/icons/task.svg" width="30" alt="">
 
-**Des tâches en un clic**
+**Des tâches qui se lancent toutes seules**
 
-Deux dossiers deviennent un bouton sur l’accueil : envoyer ce qui est plus récent, ou garder une copie datée.
+Toutes les heures, tous les jours ou toutes les semaines, tant que l’appli est ouverte. Votre site est sauvegardé sans un clic.
+
+</td>
+<td width="50%" valign="top">
+
+<img src="assets/icons/save.svg" width="30" alt="">
+
+**Sauvegarder ma console**
+
+Une copie datée des sauvegardes, trophées et captures d’une PS4 ou PS5, avec la taille de chaque partie avant de commencer.
 
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 
-<img src="assets/icons/question.svg" width="30" alt="">
+<img src="assets/icons/lock.svg" width="30" alt="">
 
-**C’est quoi, ce fichier ?**
+**Un verrou sur un serveur**
 
-Les propriétés expliquent une soixantaine de fichiers et dossiers courants avec des mots simples, et disent s’ils peuvent partir.
+Regardez et récupérez : rien ne peut y être changé par erreur. Un serveur peut s’ouvrir verrouillé à chaque fois.
 
 </td>
 <td width="50%" valign="top">
 
-<img src="assets/icons/update.svg" width="30" alt="">
+<img src="assets/icons/then.svg" width="30" alt="">
 
-**Les mises à jour dans l’appli**
+**Quand tout est terminé**
 
-Un clic montre les nouveautés, un autre les installe. Sans passer par GitHub.
+L’appli se ferme, ou l’ordinateur se met en veille ou s’éteint. Après un redémarrage, les transferts inachevés attendent sur l’accueil.
 
 </td>
 </tr>
 </table>
 
-| La boîte à outils                              | Le bilan de santé                          |
-| ---------------------------------------------- | ------------------------------------------ |
-| ![Boîte à outils](docs/images/toolbox-fr.webp) | ![Bilan](docs/images/checkup-fr.webp)      |
-| **Avec un téléphone**                          | **La fenêtre de mise à jour**              |
-| ![Téléphone](docs/images/phonecode-fr.webp)    | ![Mise à jour](docs/images/update-fr.webp) |
+| Les différences                           | Deux côtés identiques                        |
+| ----------------------------------------- | -------------------------------------------- |
+| ![Différences](docs/images/texts-fr.webp) | ![Comparaison](docs/images/mirror-fr.webp)   |
+| **L’accueil**                             | **Taille des dossiers et transferts**        |
+| ![Accueil](docs/images/home-fr.webp)      | ![Transferts](docs/images/transfers-fr.webp) |
 
-Aussi : les fichiers modifiés cette semaine, les doublons, un journal suivi en direct, des notes sur les fichiers, une alerte quand un dossier change, et les captures d’écran collées en fichiers. Le [journal des versions](CHANGELOG.fr.md) donne la liste complète.
+Aussi : un test de vitesse en mots simples, la taille des dossiers dans la liste, un transfert qui passe en premier, des noms à ne jamais transférer, la sélection par modèle, les sons et vidéos lus dans l’appli, des commandes sur les serveurs SSH, et un texte plus grand. Le [journal des versions](CHANGELOG.fr.md) donne la liste complète.
 
 ## Fonctions
 
@@ -214,6 +214,34 @@ Le chiffrement est essayé en premier, et rien ne part en clair sans votre accor
 
 Anglais et français, clair et sombre. Pas de compte, pas de pistage.
 
+### La boîte à outils
+
+| La boîte à outils                              | Le bilan de santé                          |
+| ---------------------------------------------- | ------------------------------------------ |
+| ![Boîte à outils](docs/images/toolbox-fr.webp) | ![Bilan](docs/images/checkup-fr.webp)      |
+| **Avec un téléphone**                          | **La fenêtre de mise à jour**              |
+| ![Téléphone](docs/images/phonecode-fr.webp)    | ![Mise à jour](docs/images/update-fr.webp) |
+
+- **Qu’est-ce qui a changé ?** Retenez un dossier aujourd’hui, et voyez plus tard ce qui y a été ajouté, modifié ou supprimé.
+- **Bilan de santé :** vitesse, chiffrement, place libre, et ce qui ne devrait pas rester sur un site, comme des mots de passe ou un dossier `.git`.
+- **Avec un téléphone :** un QR code lui envoie un fichier, ou reçoit ses photos. Sans appli, sans câble, sans cloud.
+- **Un seul ZIP** au lieu de mille fichiers, même quand le serveur ne sait pas le faire.
+- **Historique :** chaque action est notée, et <kbd>Ctrl</kbd> <kbd>Z</kbd> annule la dernière.
+- **Tâches en un clic :** deux dossiers deviennent un bouton sur l’accueil.
+- **C’est quoi, ce fichier ?** Une soixantaine de fichiers et dossiers courants, expliqués avec des mots simples.
+- **Et aussi :** les fichiers modifiés cette semaine, les doublons, un journal suivi en direct, des notes, des alertes, un test de vitesse.
+
+### FTP, FTPS, SFTP ou SCP ?
+
+| Type     | En mots simples                                                                            | Chiffré |
+| -------- | ------------------------------------------------------------------------------------------ | ------- |
+| **FTP**  | Le plus ancien. Les hébergeurs, NAS et consoles l’ont. Très bien à la maison               | Non     |
+| **FTPS** | Le même avec du chiffrement, comme un site en `https`                                      | Oui     |
+| **SFTP** | Les fichiers par SSH, l’accès à distance des machines Linux. Le meilleur choix s’il est là | Oui     |
+| **SCP**  | L’ancienne façon par SSH, pour les routeurs et petits appareils sans SFTP                  | Oui     |
+
+Laissez le choix sur _Automatique_ si vous ne savez pas : l’appli essaie d’abord le chiffrement.
+
 ### Les fichiers cachés
 
 Le FTP n’a jamais défini ce qu’est un fichier caché. Chaque serveur cache ce qu’il veut, à sa façon, et la plupart des logiciels ne demandent qu’une fois. RivFTPUltra demande de toutes les façons qu’il connaît, compare les réponses, et marque en ambre ce qui avait été omis.
@@ -254,7 +282,7 @@ Lancez un serveur FTP sur votre propre console (GoldHEN en a un), choisissez **C
 
 ## Installer
 
-Prenez le fichier de votre système dans la [dernière version](https://github.com/Rival99900/RivFTPUltra/releases/latest). L’application vous dit quand une nouvelle version est sortie, montre les nouveautés, et l’installe quand vous le demandez. Pendant la fabrication d’une version, ses fichiers arrivent l’un après l’autre. Chaque nom commence par la version, comme `RivFTPUltra-1.2.0-Windows-Setup.exe`.
+Prenez le fichier de votre système dans la [dernière version](https://github.com/Rival99900/RivFTPUltra/releases/latest). L’application vous dit quand une nouvelle version est sortie, montre les nouveautés, et l’installe quand vous le demandez. Pendant la fabrication d’une version, ses fichiers arrivent l’un après l’autre. Chaque nom commence par la version, comme `RivFTPUltra-1.3.0-Windows-Setup.exe`.
 
 | Système                      | Fichier                              | Mises à jour       |
 | ---------------------------- | ------------------------------------ | ------------------ |
@@ -304,7 +332,9 @@ Pour installer le fichier sans source, téléchargez l’`.ipa` de la [dernière
 - Entre deux serveurs, les fichiers passent par votre ordinateur : c’est sa connexion qui fixe la vitesse.
 - Un élément marqué _nom seul_ est un élément que le serveur refuse de décrire. RivFTPUltra montre qu’il existe, mais ne peut pas vous donner des droits que le serveur n’a pas.
 - La page qu’un téléphone ouvre avec le QR code n’est pas chiffrée : elle reste sur votre réseau, son adresse ne se devine pas, et elle se ferme avec la fenêtre. Préférez votre propre Wi-Fi.
-- Une tâche en un clic ne supprime jamais rien, et ne part jamais toute seule : c’est vous qui appuyez.
+- Une tâche en un clic ne supprime jamais rien. Si vous lui avez donné un rythme, elle ne part que quand l’appli est ouverte.
+- Un fichier en cours de réception a déjà son vrai nom. Si vous quittez au milieu, il est incomplet jusqu’à ce que vous le continuiez depuis l’accueil.
+- Le SCP demande un compte qui a le droit de lancer des commandes sur le serveur. Il passe par les plus courantes, comme `ls` et `mv`.
 - Quand vous arrêtez un envoi, la partie déjà envoyée reste sur le serveur.
 - Les téléphones n’ont pas de trousseau utilisable par l’application : les mots de passe restent dans son dossier privé, que les autres applications ne peuvent pas ouvrir.
 - Sur téléphone, gardez l’application ouverte pendant un transfert. L’écran reste allumé tout seul.
@@ -314,19 +344,21 @@ Pour installer le fichier sans source, téléchargez l’`.ipa` de la [dernière
 <details>
 <summary>Voir les raccourcis</summary>
 
-| Touches                                                                                  | Action                                                                 |
-| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| <kbd>Ctrl</kbd> <kbd>K</kbd>                                                             | Trouver une action                                                     |
-| <kbd>Ctrl</kbd> <kbd>T</kbd>, <kbd>Ctrl</kbd> <kbd>D</kbd>, <kbd>Ctrl</kbd> <kbd>W</kbd> | Nouvelle page, la dupliquer, la fermer                                 |
-| <kbd>Ctrl</kbd> <kbd>Tab</kbd>, <kbd>Ctrl</kbd> <kbd>1</kbd> à <kbd>9</kbd>              | Aller à une autre page                                                 |
-| <kbd>Ctrl</kbd> <kbd>Entrée</kbd>                                                        | Envoyer ou récupérer la sélection                                      |
-| <kbd>Ctrl</kbd> <kbd>C</kbd>, <kbd>X</kbd>, <kbd>V</kbd>                                 | Copier, couper, coller, entre deux pages et depuis d’autres programmes |
-| <kbd>Entrée</kbd>, <kbd>Retour arrière</kbd>, <kbd>Ctrl</kbd> <kbd>L</kbd>               | Ouvrir, remonter, aller à un dossier                                   |
-| <kbd>Alt</kbd> <kbd>←</kbd>, <kbd>→</kbd>, <kbd>↑</kbd>                                  | Dossier précédent, suivant, parent                                     |
-| <kbd>Espace</kbd>, <kbd>Alt</kbd> <kbd>Entrée</kbd>                                      | Regarder un fichier, propriétés                                        |
-| <kbd>F2</kbd>, <kbd>Suppr</kbd>, <kbd>Maj</kbd> <kbd>Suppr</kbd>                         | Renommer, supprimer, supprimer définitivement                          |
-| <kbd>Ctrl</kbd> <kbd>Z</kbd>                                                             | Annuler la dernière action de ce côté                                  |
-| <kbd>Ctrl</kbd> <kbd>H</kbd>, <kbd>F5</kbd>                                              | Afficher ou masquer les fichiers cachés, actualiser                    |
+| Touches                                                                                                 | Action                                                                 |
+| ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| <kbd>Ctrl</kbd> <kbd>K</kbd>                                                                            | Trouver une action                                                     |
+| <kbd>Ctrl</kbd> <kbd>T</kbd>, <kbd>Ctrl</kbd> <kbd>D</kbd>, <kbd>Ctrl</kbd> <kbd>W</kbd>                | Nouvelle page, la dupliquer, la fermer                                 |
+| <kbd>Ctrl</kbd> <kbd>Tab</kbd>, <kbd>Ctrl</kbd> <kbd>1</kbd> à <kbd>9</kbd>                             | Aller à une autre page                                                 |
+| <kbd>Ctrl</kbd> <kbd>Entrée</kbd>                                                                       | Envoyer ou récupérer la sélection                                      |
+| <kbd>Ctrl</kbd> <kbd>C</kbd>, <kbd>X</kbd>, <kbd>V</kbd>                                                | Copier, couper, coller, entre deux pages et depuis d’autres programmes |
+| <kbd>Entrée</kbd>, <kbd>Retour arrière</kbd>, <kbd>Ctrl</kbd> <kbd>L</kbd>                              | Ouvrir, remonter, aller à un dossier                                   |
+| <kbd>Alt</kbd> <kbd>←</kbd>, <kbd>→</kbd>, <kbd>↑</kbd>                                                 | Dossier précédent, suivant, parent                                     |
+| <kbd>Espace</kbd>, <kbd>Alt</kbd> <kbd>Entrée</kbd>                                                     | Regarder un fichier, propriétés                                        |
+| <kbd>F2</kbd>, <kbd>Suppr</kbd>, <kbd>Maj</kbd> <kbd>Suppr</kbd>                                        | Renommer, supprimer, supprimer définitivement                          |
+| <kbd>Ctrl</kbd> <kbd>Z</kbd>                                                                            | Annuler la dernière action de ce côté                                  |
+| <kbd>Ctrl</kbd> <kbd>A</kbd>, <kbd>Ctrl</kbd> <kbd>I</kbd>, <kbd>Ctrl</kbd> <kbd>Maj</kbd> <kbd>A</kbd> | Tout sélectionner, inverser, sélectionner par modèle                   |
+| <kbd>Ctrl</kbd> <kbd>+</kbd>, <kbd>−</kbd>, <kbd>0</kbd>                                                | Plus grand, plus petit, taille habituelle                              |
+| <kbd>Ctrl</kbd> <kbd>H</kbd>, <kbd>F5</kbd>                                                             | Afficher ou masquer les fichiers cachés, actualiser                    |
 
 Sur un Mac, <kbd>⌘</kbd> prend la place de <kbd>Ctrl</kbd>.
 
@@ -344,7 +376,7 @@ npx tauri build      # l’installateur
 
 | Dossier      | Contenu                                                                                             |
 | ------------ | --------------------------------------------------------------------------------------------------- |
-| `core/`      | Le moteur en Rust : client FTP, SFTP, listes, transferts. Il ignore tout des fenêtres               |
+| `core/`      | Le moteur en Rust : client FTP, SFTP, SCP, listes, transferts. Il ignore tout des fenêtres          |
 | `src/`       | L’interface en React et TypeScript                                                                  |
 | `src-tauri/` | Les applications pour ordinateurs, Android et iPhone, qui ne font que passer les messages           |
 | `tests/`     | De vrais serveurs, les tests de l’interface et des versions, et un pont pour utiliser un navigateur |
@@ -357,19 +389,19 @@ Mettez vos propres essais dans `local/` : Git l’ignore.
 ```sh
 npm test                         # quelques secondes, rien à installer
 sudo tests/servers/install.sh    # une fois, sur Debian ou Ubuntu
-npm run lab                      # démarre sept serveurs sur cet ordinateur
+npm run lab                      # démarre huit serveurs sur cet ordinateur
 npm run test:servers             # le moteur contre eux
 npm run test:ui                  # l’interface, dans un navigateur, sur les mêmes serveurs
 ```
 
-Le laboratoire lance vsftpd (avec et sans chiffrement), ProFTPD, Pure-FTPd, OpenSSH et deux petits serveurs qui se comportent comme ceux des consoles homebrew. Chacun cache les fichiers à sa façon. Les tests tournent en parallèle : une fois compilés, ils se terminent tous en moins d’une minute.
+Le laboratoire lance vsftpd (avec et sans chiffrement), ProFTPD, Pure-FTPd, OpenSSH (avec et sans SFTP) et deux petits serveurs qui se comportent comme ceux des consoles homebrew. Chacun cache les fichiers à sa façon. Les tests tournent en parallèle : une fois compilés, ils se terminent tous en moins d’une minute.
 
 ### Versions
 
 <details>
 <summary>Comment une version est publiée</summary>
 
-Poussez un tag comme `v1.2.0`. Le premier système prêt crée la version, et les autres y ajoutent leurs fichiers dès qu’ils ont fini. Quand GitHub n’a pas de Mac à prêter, les tâches qui attendent sont redemandées, jusqu’à 50 fois. Le [workflow Release](.github/workflows/release.yml) demande quatre secrets :
+Poussez un tag comme `v1.3.0`. Le premier système prêt crée la version, et les autres y ajoutent leurs fichiers dès qu’ils ont fini. Quand GitHub n’a pas de Mac à prêter, les tâches qui attendent sont redemandées, jusqu’à 50 fois. Le [workflow Release](.github/workflows/release.yml) demande quatre secrets :
 
 | Secret                               | Contenu                           |
 | ------------------------------------ | --------------------------------- |

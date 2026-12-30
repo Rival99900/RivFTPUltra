@@ -4,7 +4,7 @@
 
 # RivFTPUltra
 
-**A modern FTP, FTPS and SFTP client for computers and phones,**<br>**which shows the files other programs miss.**
+**A modern FTP, FTPS, SFTP and SCP client for computers and phones,**<br>**which shows the files other programs miss.**
 
 <a href="https://github.com/Rival99900/RivFTPUltra/releases/latest"><img src="https://img.shields.io/github/v/release/Rival99900/RivFTPUltra?style=flat-square&color=0b7791&labelColor=0b2e3a&label=release" alt="Release"></a>
 <a href="https://github.com/Rival99900/RivFTPUltra/releases"><img src="https://img.shields.io/github/downloads/Rival99900/RivFTPUltra/total?style=flat-square&color=0b7791&labelColor=0b2e3a&label=downloads" alt="Downloads"></a>
@@ -13,7 +13,7 @@
 <a href="#install"><img src="https://img.shields.io/badge/systems-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20iOS-0b7791?style=flat-square&labelColor=0b2e3a" alt="Windows, macOS, Linux, Android, iOS"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0b7791?style=flat-square&labelColor=0b2e3a" alt="License MIT"></a>
 
-<a href="#whats-new-in-12">What's new</a>&nbsp; · &nbsp;<a href="#features">Features</a>&nbsp; · &nbsp;<a href="#on-your-ps4-or-ps5">Consoles</a>&nbsp; · &nbsp;<a href="#install">Download</a>&nbsp; · &nbsp;<a href="#good-to-know">Good to know</a>&nbsp; · &nbsp;<a href="#build-it">Build it</a>&nbsp; · &nbsp;<a href="#support">Support</a>
+<a href="#whats-new-in-13">What's new</a>&nbsp; · &nbsp;<a href="#features">Features</a>&nbsp; · &nbsp;<a href="#on-your-ps4-or-ps5">Consoles</a>&nbsp; · &nbsp;<a href="#install">Download</a>&nbsp; · &nbsp;<a href="#good-to-know">Good to know</a>&nbsp; · &nbsp;<a href="#build-it">Build it</a>&nbsp; · &nbsp;<a href="#support">Support</a>
 
 English&nbsp; · &nbsp;<a href="README.fr.md">Français</a>
 
@@ -23,98 +23,98 @@ English&nbsp; · &nbsp;<a href="README.fr.md">Français</a>
 
 </div>
 
-## What's new in 1.2
+## What's new in 1.3
 
 <table>
 <tr>
 <td width="50%" valign="top">
 
-<img src="assets/icons/changes.svg" width="30" alt="">
+<img src="assets/icons/transfer.svg" width="30" alt="">
 
-**What changed?**
+**Files arrive under their own name**
 
-Remember a folder today. Later, see what was added, changed or deleted in it, without downloading anything.
+No more temporary extension, and no more "failed" for a file that is there in full. Consoles that hang up without a goodbye are understood.
 
 </td>
 <td width="50%" valign="top">
 
-<img src="assets/icons/health.svg" width="30" alt="">
+<img src="assets/icons/ssh.svg" width="30" alt="">
 
-**A check-up of the server**
+**SCP, for servers without SFTP**
 
-Speed, encryption, free space, and what should not stay on a website: passwords, copies of databases, a `.git` folder, files that anyone can change.
+Routers, boxes and small devices often have SSH and nothing else. RivFTPUltra now opens them, and switches to SCP by itself when SFTP is missing.
 
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 
-<img src="assets/icons/phone.svg" width="30" alt="">
+<img src="assets/icons/texts.svg" width="30" alt="">
 
-**Your phone, with a QR code**
+**See the differences**
 
-Scan it to receive a file, or to send your photos to the open folder. No app, no cable, no cloud.
+Two versions of a text, line by line: one on each side, or the one that is about to be replaced.
 
 </td>
 <td width="50%" valign="top">
 
-<img src="assets/icons/zip.svg" width="30" alt="">
+<img src="assets/icons/mirror.svg" width="30" alt="">
 
-**One ZIP instead of a thousand files**
+**Two identical sides**
 
-Get a folder as a single file, or open a ZIP on the server, even when the server cannot do it.
+The comparison can make a folder the exact copy of the other. It first shows what goes, what comes, and what leaves for the bin.
 
 </td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-<img src="assets/icons/history.svg" width="30" alt="">
-
-**A history that can be undone**
-
-Renamed, moved, created, deleted: each action is listed, and <kbd>Ctrl</kbd> <kbd>Z</kbd> takes back the last one.
-
-</td>
 <td width="50%" valign="top">
 
 <img src="assets/icons/task.svg" width="30" alt="">
 
-**One-click tasks**
+**Tasks that start on their own**
 
-Two folders become a button on the home page: send what is newer, or save a dated copy.
+Every hour, every day or every week, while the app is open. A copy of your site is made without a click.
+
+</td>
+<td width="50%" valign="top">
+
+<img src="assets/icons/save.svg" width="30" alt="">
+
+**Save my console**
+
+A dated copy of the saves, trophies and captures of a PS4 or PS5, with the size of each part before you start.
 
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 
-<img src="assets/icons/question.svg" width="30" alt="">
+<img src="assets/icons/lock.svg" width="30" alt="">
 
-**What is this file?**
+**A lock on a server**
 
-Properties explain about sixty usual files and folders in plain words, and tell whether they can go.
+Look and download, and nothing can be changed there by mistake. A server can open locked each time.
 
 </td>
 <td width="50%" valign="top">
 
-<img src="assets/icons/update.svg" width="30" alt="">
+<img src="assets/icons/then.svg" width="30" alt="">
 
-**Updates inside the app**
+**When everything is finished**
 
-A click shows what is new, another one installs it. No visit to GitHub.
+The app closes, or the computer sleeps or turns off. After a restart, unfinished transfers wait on the home page.
 
 </td>
 </tr>
 </table>
 
-| The toolbox                             | The check-up                             |
-| --------------------------------------- | ---------------------------------------- |
-| ![Toolbox](docs/images/toolbox-en.webp) | ![Check-up](docs/images/checkup-en.webp) |
-| **With a phone**                        | **The update window**                    |
-| ![Phone](docs/images/phonecode-en.webp) | ![Update](docs/images/update-en.webp)    |
+| Differences                               | Identical sides                             |
+| ----------------------------------------- | ------------------------------------------- |
+| ![Differences](docs/images/texts-en.webp) | ![Comparison](docs/images/mirror-en.webp)   |
+| **The home page**                         | **Sizes of folders and transfers**          |
+| ![Home](docs/images/home-en.webp)         | ![Transfers](docs/images/transfers-en.webp) |
 
-Also new: files that changed this week, duplicates, a journal followed live, notes on files, a warning when a folder changes, and screenshots pasted as files. The [changelog](CHANGELOG.md) has the full list.
+Also new: a speed test in plain words, the size of folders in the list, a transfer that goes first, names that never travel, selection by a pattern, sounds and videos played in the app, commands on SSH servers, and larger text. The [changelog](CHANGELOG.md) has the full list.
 
 ## Features
 
@@ -214,6 +214,34 @@ Encryption is tried first, and nothing goes out in clear without your yes. A new
 
 English and French, light and dark. No account and no tracking.
 
+### The toolbox
+
+| The toolbox                             | The check-up                             |
+| --------------------------------------- | ---------------------------------------- |
+| ![Toolbox](docs/images/toolbox-en.webp) | ![Check-up](docs/images/checkup-en.webp) |
+| **With a phone**                        | **The update window**                    |
+| ![Phone](docs/images/phonecode-en.webp) | ![Update](docs/images/update-en.webp)    |
+
+- **What changed?** Remember a folder today, and see later what was added, changed or deleted in it.
+- **Check-up:** speed, encryption, free space, and what should not stay on a website, such as passwords or a `.git` folder.
+- **With a phone:** a QR code sends a file to it, or receives its photos. No app, no cable, no cloud.
+- **One ZIP** instead of a thousand files, even when the server cannot do it.
+- **History:** each action is listed, and <kbd>Ctrl</kbd> <kbd>Z</kbd> takes back the last one.
+- **One-click tasks:** two folders become a button on the home page.
+- **What is this file?** About sixty usual files and folders, explained in plain words.
+- **And more:** files that changed this week, duplicates, a journal followed live, notes, warnings, speed test.
+
+### FTP, FTPS, SFTP or SCP?
+
+| Type     | In plain words                                                                       | Encrypted |
+| -------- | ------------------------------------------------------------------------------------ | --------- |
+| **FTP**  | The oldest one. Web hosts, NAS and consoles have it. Fine at home                    | No        |
+| **FTPS** | The same with encryption, like a website in `https`                                  | Yes       |
+| **SFTP** | Files through SSH, the remote access of Linux machines. The best choice when offered | Yes       |
+| **SCP**  | The older way through SSH, for routers and small devices without SFTP                | Yes       |
+
+Leave the choice on _Automatic_ if you do not know: the app tries encryption first.
+
 ### Hidden files
 
 FTP never defined what a hidden file is. Each server hides what it wants, in its own way, and most programs only ask once. RivFTPUltra asks in every way it knows, compares the answers, and marks in amber what was left out.
@@ -254,7 +282,7 @@ Start an FTP server on your own console (GoldHEN has one), choose **Console** in
 
 ## Install
 
-Get the file for your system from the [latest release](https://github.com/Rival99900/RivFTPUltra/releases/latest). The app says when a new version is out, shows what is new, and installs it when you ask. While a release is being built, its files appear one after the other. Each name starts with the version, such as `RivFTPUltra-1.2.0-Windows-Setup.exe`.
+Get the file for your system from the [latest release](https://github.com/Rival99900/RivFTPUltra/releases/latest). The app says when a new version is out, shows what is new, and installs it when you ask. While a release is being built, its files appear one after the other. Each name starts with the version, such as `RivFTPUltra-1.3.0-Windows-Setup.exe`.
 
 | System                       | File                                 | Updates            |
 | ---------------------------- | ------------------------------------ | ------------------ |
@@ -304,7 +332,9 @@ To install the file without a source, download the `.ipa` from the [latest relea
 - Between two servers, the files go through your computer, so its connection sets the speed.
 - An item marked _name only_ is one that the server refuses to describe. RivFTPUltra shows that it exists, but it cannot give you rights that the server does not have.
 - The page that a phone opens with the QR code is not encrypted: it stays on your network, its address cannot be guessed, and it closes with the window. Prefer your own Wi-Fi.
-- A one-click task never deletes anything, and never runs on its own: you press the button.
+- A one-click task never deletes anything. If you gave it a rhythm, it only runs while the app is open.
+- A file that is still coming down already has its real name. If you quit in the middle, it is incomplete until you continue it from the home page.
+- SCP needs an account that may run commands on the server. It goes through the usual ones, such as `ls` and `mv`.
 - When you stop an upload, the part already sent stays on the server.
 - Phones have no keychain that the app can use: passwords stay in its private folder, which other apps cannot open.
 - On phones, keep the app open during a transfer. The screen stays on by itself.
@@ -314,19 +344,21 @@ To install the file without a source, download the `.ipa` from the [latest relea
 <details>
 <summary>Show the shortcuts</summary>
 
-| Keys                                                                                     | Action                                                 |
-| ---------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| <kbd>Ctrl</kbd> <kbd>K</kbd>                                                             | Find an action                                         |
-| <kbd>Ctrl</kbd> <kbd>T</kbd>, <kbd>Ctrl</kbd> <kbd>D</kbd>, <kbd>Ctrl</kbd> <kbd>W</kbd> | New page, duplicate it, close it                       |
-| <kbd>Ctrl</kbd> <kbd>Tab</kbd>, <kbd>Ctrl</kbd> <kbd>1</kbd> to <kbd>9</kbd>             | Go to another page                                     |
-| <kbd>Ctrl</kbd> <kbd>Enter</kbd>                                                         | Send or get the selection                              |
-| <kbd>Ctrl</kbd> <kbd>C</kbd>, <kbd>X</kbd>, <kbd>V</kbd>                                 | Copy, cut, paste, across pages and from other programs |
-| <kbd>Enter</kbd>, <kbd>Backspace</kbd>, <kbd>Ctrl</kbd> <kbd>L</kbd>                     | Open, go up, go to a folder                            |
-| <kbd>Alt</kbd> <kbd>←</kbd>, <kbd>→</kbd>, <kbd>↑</kbd>                                  | Previous folder, next one, parent                      |
-| <kbd>Space</kbd>, <kbd>Alt</kbd> <kbd>Enter</kbd>                                        | Look at a file, properties                             |
-| <kbd>F2</kbd>, <kbd>Delete</kbd>, <kbd>Shift</kbd> <kbd>Delete</kbd>                     | Rename, delete, delete for good                        |
-| <kbd>Ctrl</kbd> <kbd>Z</kbd>                                                             | Undo the last action on this side                      |
-| <kbd>Ctrl</kbd> <kbd>H</kbd>, <kbd>F5</kbd>                                              | Show or hide hidden files, refresh                     |
+| Keys                                                                                                      | Action                                                 |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| <kbd>Ctrl</kbd> <kbd>K</kbd>                                                                              | Find an action                                         |
+| <kbd>Ctrl</kbd> <kbd>T</kbd>, <kbd>Ctrl</kbd> <kbd>D</kbd>, <kbd>Ctrl</kbd> <kbd>W</kbd>                  | New page, duplicate it, close it                       |
+| <kbd>Ctrl</kbd> <kbd>Tab</kbd>, <kbd>Ctrl</kbd> <kbd>1</kbd> to <kbd>9</kbd>                              | Go to another page                                     |
+| <kbd>Ctrl</kbd> <kbd>Enter</kbd>                                                                          | Send or get the selection                              |
+| <kbd>Ctrl</kbd> <kbd>C</kbd>, <kbd>X</kbd>, <kbd>V</kbd>                                                  | Copy, cut, paste, across pages and from other programs |
+| <kbd>Enter</kbd>, <kbd>Backspace</kbd>, <kbd>Ctrl</kbd> <kbd>L</kbd>                                      | Open, go up, go to a folder                            |
+| <kbd>Alt</kbd> <kbd>←</kbd>, <kbd>→</kbd>, <kbd>↑</kbd>                                                   | Previous folder, next one, parent                      |
+| <kbd>Space</kbd>, <kbd>Alt</kbd> <kbd>Enter</kbd>                                                         | Look at a file, properties                             |
+| <kbd>F2</kbd>, <kbd>Delete</kbd>, <kbd>Shift</kbd> <kbd>Delete</kbd>                                      | Rename, delete, delete for good                        |
+| <kbd>Ctrl</kbd> <kbd>Z</kbd>                                                                              | Undo the last action on this side                      |
+| <kbd>Ctrl</kbd> <kbd>A</kbd>, <kbd>Ctrl</kbd> <kbd>I</kbd>, <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>A</kbd> | Select all, invert, select by a pattern                |
+| <kbd>Ctrl</kbd> <kbd>+</kbd>, <kbd>−</kbd>, <kbd>0</kbd>                                                  | Larger, smaller, usual size                            |
+| <kbd>Ctrl</kbd> <kbd>H</kbd>, <kbd>F5</kbd>                                                               | Show or hide hidden files, refresh                     |
 
 On a Mac, <kbd>⌘</kbd> takes the place of <kbd>Ctrl</kbd>.
 
@@ -342,13 +374,13 @@ npm run app          # the app, with live reload
 npx tauri build      # the installer
 ```
 
-| Folder       | Content                                                                                 |
-| ------------ | --------------------------------------------------------------------------------------- |
-| `core/`      | The engine in Rust: FTP client, SFTP, listings, transfers. It knows nothing of windows  |
-| `src/`       | The interface in React and TypeScript                                                   |
-| `src-tauri/` | The apps for computers, Android and iPhone, which only carry messages                   |
-| `tests/`     | Real servers, tests of the interface and of the releases, and a bridge to use a browser |
-| `.github/`   | The builds of each system, and the script of the releases                               |
+| Folder       | Content                                                                                     |
+| ------------ | ------------------------------------------------------------------------------------------- |
+| `core/`      | The engine in Rust: FTP client, SFTP, SCP, listings, transfers. It knows nothing of windows |
+| `src/`       | The interface in React and TypeScript                                                       |
+| `src-tauri/` | The apps for computers, Android and iPhone, which only carry messages                       |
+| `tests/`     | Real servers, tests of the interface and of the releases, and a bridge to use a browser     |
+| `.github/`   | The builds of each system, and the script of the releases                                   |
 
 Put your own trials in `local/`: Git ignores it.
 
@@ -357,19 +389,19 @@ Put your own trials in `local/`: Git ignores it.
 ```sh
 npm test                         # a few seconds, nothing to install
 sudo tests/servers/install.sh    # once, on Debian or Ubuntu
-npm run lab                      # starts seven servers on this computer
+npm run lab                      # starts eight servers on this computer
 npm run test:servers             # the engine against them
 npm run test:ui                  # the interface, in a browser, on the same servers
 ```
 
-The lab runs vsftpd (with and without encryption), ProFTPD, Pure-FTPd, OpenSSH and two small servers that behave like the ones on homebrew consoles. Each hides files in a different way. The tests run side by side, so all of them end in less than a minute once built.
+The lab runs vsftpd (with and without encryption), ProFTPD, Pure-FTPd, OpenSSH (with and without SFTP) and two small servers that behave like the ones on homebrew consoles. Each hides files in a different way. The tests run side by side, so all of them end in less than a minute once built.
 
 ### Releases
 
 <details>
 <summary>How a version is published</summary>
 
-Push a tag such as `v1.2.0`. The first system that is ready creates the release, and the others add their files when they are done. When GitHub has no Mac to give, the jobs that wait are asked again, up to 50 times. The [Release workflow](.github/workflows/release.yml) needs four secrets:
+Push a tag such as `v1.3.0`. The first system that is ready creates the release, and the others add their files when they are done. When GitHub has no Mac to give, the jobs that wait are asked again, up to 50 times. The [Release workflow](.github/workflows/release.yml) needs four secrets:
 
 | Secret                               | Content                        |
 | ------------------------------------ | ------------------------------ |

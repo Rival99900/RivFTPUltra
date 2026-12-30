@@ -129,7 +129,7 @@ export function altstore(number, news, file, before, date = new Date()) {
   return {
     name: 'RivFTPUltra',
     identifier: 'com.rival99900.rivftpultra.source',
-    subtitle: 'FTP, FTPS and SFTP on iPhone and iPad',
+    subtitle: 'FTP, FTPS, SFTP and SCP on iPhone and iPad',
     description: 'The iPhone and iPad app of RivFTPUltra, released with the versions for computers.',
     website: SITE,
     iconURL: icon,
@@ -141,7 +141,7 @@ export function altstore(number, news, file, before, date = new Date()) {
         developerName: 'Rival99900',
         subtitle: 'Your servers, hidden files included',
         localizedDescription:
-          'Browse, edit and move the files of your servers over FTP, FTPS and SFTP. Hidden files are shown, deletions can be undone, and two servers can exchange files directly.',
+          'Browse, edit and move the files of your servers over FTP, FTPS, SFTP and SCP. Hidden files are shown, deletions can be undone, and two servers can exchange files directly.',
         iconURL: icon,
         tintColor: '#0B7791',
         category: 'utilities',

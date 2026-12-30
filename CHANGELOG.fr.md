@@ -1,5 +1,48 @@
 # Nouveautés
 
+## 1.3.0
+
+Des transferts qui disent la vérité, le SCP, et seize nouvelles fonctions.
+
+**Transferts**
+
+- Un fichier arrive sous son vrai nom dès le premier octet. L’extension temporaire `.rivpart` a disparu.
+- Quand un fichier en remplace un autre, l’ancien reste entier jusqu’à l’arrivée du nouveau.
+- La place sur le disque est vérifiée avant le départ.
+- **Quand tout est terminé,** l’appli peut se fermer, ou l’ordinateur se mettre en veille ou s’éteindre, après un compte à rebours que vous pouvez arrêter.
+- **Les transferts inachevés** attendent sur l’accueil après un redémarrage, et repartent de là où ils s’étaient arrêtés.
+- Un transfert en attente peut passer en premier, et tous les échecs repartent d’un clic.
+- **Des noms à ne jamais transférer :** `node_modules`, `*.psd` ou les vôtres, laissés de côté quand un dossier est envoyé, récupéré ou comparé.
+
+**Serveurs**
+
+- **Le SCP,** pour les routeurs, box et petits appareils qui ont le SSH sans le SFTP. L’appli y passe toute seule quand le SFTP manque.
+- **Des commandes sur les serveurs SSH,** dans le dossier ouvert.
+- **Verrouiller un serveur :** regardez et récupérez, et rien ne peut y être changé par erreur. Un serveur enregistré peut s’ouvrir verrouillé à chaque fois.
+- **Test de vitesse :** la vraie vitesse du serveur, et le temps que prendrait un gigaoctet.
+- **Sauvegarder ma console :** une copie datée des sauvegardes, trophées et captures, avec leur taille.
+
+**Fichiers**
+
+- **Voir les différences** entre deux versions d’un texte, ligne par ligne, même avant de remplacer un fichier.
+- **Rendre les deux côtés identiques** depuis la comparaison, après avoir vu ce qui part, ce qui arrive et ce qui va à la corbeille.
+- **Peser les dossiers :** leur taille dans la liste, qui peut être triée ainsi.
+- **Sélectionner par nom** avec un modèle comme `*.jpg`, et inverser la sélection.
+- Les sons et les vidéos se lisent dans l’appli.
+
+**L’appli**
+
+- Les tâches en un clic peuvent se lancer toutes seules, chaque heure, jour ou semaine, tant que l’appli est ouverte.
+- Le texte et les boutons peuvent être plus grands ou plus petits, dans les réglages ou avec <kbd>Ctrl</kbd> <kbd>+</kbd>.
+
+**Corrigé**
+
+- Des fichiers récupérés sur une console étaient marqués « Échec » alors qu’ils étaient arrivés en entier. Son serveur raccroche sans le dernier mot habituel, et l’appli croyait à une coupure, recommençait, puis abandonnait.
+- Un envoi arrivé en entier n’est plus renvoyé après une coupure.
+- Un ancien fichier ouvert dans un autre logiciel, ou lu par un antivirus, ne fait plus échouer le transfert aussitôt.
+- Les serveurs SSH sans SFTP faisaient attendre 45 secondes avant la réponse.
+- Un point d’interrogation pouvait commencer une ligne tout seul.
+
 ## 1.2.0
 
 Les mises à jour dans l’appli, quatorze nouveaux outils, et une source iPhone qui marche.

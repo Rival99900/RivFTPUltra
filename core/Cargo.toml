@@ -1,6 +1,6 @@
 [package]
 name = "rivftp-core"
-description = "FTP, FTPS and SFTP engine of RivFTPUltra"
+description = "FTP, FTPS, SFTP and SCP engine of RivFTPUltra"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
